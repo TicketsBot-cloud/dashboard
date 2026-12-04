@@ -105,6 +105,7 @@ const PanelsPage: FC = () => {
   const [messageTree, setMessageTree] = useState<V2Component[]>([]);
   const [welcomeTree, setWelcomeTree] = useState<V2Component[]>([]);
   const { enabled: builderEnabled } = useFeatureFlag(COMPONENTS_V2_BUILDER_FLAG, guildId);
+  console.log(builderEnabled);
   const [saveAttempted, setSaveAttempted] = useState(false);
   const [supportHours, setSupportHours] = useState<SupportHoursData | null>(null);
   const handleSupportHoursChange = useCallback((data: SupportHoursData | null) => {

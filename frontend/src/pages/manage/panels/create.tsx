@@ -337,12 +337,14 @@ const PanelsPage: FC = () => {
   const missingThreadChannel = panel.use_threads && !panel.ticket_notification_channel;
   const welcomeMessage = panel.welcome_message;
   const welcomeIsV2 = panel.welcome_message_uses_components_v2;
-  const v2Unavailable =
-    builderEnabled === false
-      ? "Components v2 messages aren't available for this server yet. Switch this message back to Classic to save."
-      : premiumState?.premium === false
-        ? "Components v2 messages require premium. Switch this message back to Classic to save."
-        : null;
+  // TODO: Uncomment once going live
+  const v2Unavailable = null;
+  // const v2Unavailable =
+  //   builderEnabled === false
+  //     ? "Components v2 messages aren't available for this server yet. Switch this message back to Classic to save."
+  //     : premiumState?.premium === false
+  //       ? "Components v2 messages require premium. Switch this message back to Classic to save."
+  //       : null;
   const messageV2Blocked = !!v2Unavailable && panel.message_uses_components_v2;
   const welcomeV2Blocked = !!v2Unavailable && welcomeIsV2;
   const welcomeMessageEmpty =

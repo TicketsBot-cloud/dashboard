@@ -1,6 +1,7 @@
 import type { GuildChannel, GuildRole, User } from "@/types";
 import DiscordContent from "../DiscordContent";
 import Button from "./Button";
+import OverflowMenu, { type OverflowMenuGroup } from "./OverflowMenu";
 
 interface SectionProps {
   entities?: {
@@ -16,11 +17,15 @@ interface SectionProps {
     media?: {
       url: string;
     };
+    description?: string;
+    spoiler?: boolean;
     style?: number;
     custom_id?: string;
     emoji?: { name: string };
     label?: string;
     url?: string;
+    disabled?: boolean;
+    groups?: OverflowMenuGroup[];
   } | null;
 }
 
@@ -40,7 +45,11 @@ export default function Section({ textComponents = [], accessory = null, entitie
       </div>
       <div className="ml-3 flex items-center">
         {accessory?.type === 11 && accessory.media?.url && (
-          <img src={accessory.media.url} alt="media" className="max-w-20 max-h-20 rounded-md" />
+          <img
+            src={accessory.media.url}
+            alt={`${accessory.spoiler ? "Spoiler: " : ""}${accessory.description || "Image"}`}
+            className={`max-w-20 max-h-20 rounded-md ${accessory.spoiler ? "blur hover:blur-none" : ""}`}
+          />
         )}
         {accessory?.type === 2 && (
           <Button
@@ -49,8 +58,10 @@ export default function Section({ textComponents = [], accessory = null, entitie
             emoji={accessory.emoji}
             label={accessory.label}
             url={accessory.url}
+            disabled={accessory.disabled}
           />
         )}
+        {accessory?.type === 25 && <OverflowMenu groups={accessory.groups} />}
       </div>
     </div>
   );

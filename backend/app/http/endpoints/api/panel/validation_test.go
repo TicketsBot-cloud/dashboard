@@ -27,6 +27,8 @@ func TestValidateMessageComponents(t *testing.T) {
 		{name: "39 components do not", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: texts(39)}, paid: true, wantErr: "Too many components"},
 		{name: "a placed panel button needs no reserved row", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(38), row(ownPanelBtn()))}, paid: true},
 		{name: "a placed panel button still counts", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(39), row(ownPanelBtn()))}, paid: true, wantErr: "Too many components"},
+		{name: "a placed panel item needs no reserved row", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(37), row(menu(menuOwnPanel())))}, paid: true},
+		{name: "a placed panel item still counts", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(38), row(menu(menuOwnPanel())))}, paid: true, wantErr: "Too many components"},
 		{name: "panel placement is not available", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: []component.Component{row(panelBtn(1))}}, paid: true, wantErr: "Panel button"},
 		{name: "avatar placeholder is rejected as a gallery url", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: []component.Component{gallery(types.AvatarUrlPlaceholder)}}, paid: true, wantErr: "Media gallery"},
 		{name: "avatar placeholder is rejected as a thumbnail url", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: []component.Component{section(thumb(types.AvatarUrlPlaceholder), text("a"))}}, paid: true, wantErr: "Thumbnail"},
@@ -110,6 +112,9 @@ func TestValidateWelcomeMessageComponents(t *testing.T) {
 		{name: "avatar placeholder as a gallery url", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{gallery(types.AvatarUrlPlaceholder)}}, paid: true},
 		{name: "avatar placeholder as a thumbnail url", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{section(thumb(types.AvatarUrlPlaceholder), text("a"))}}, paid: true},
 		{name: "avatar placeholder as a link button url", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{row(linkBtn("Go", types.AvatarUrlPlaceholder))}}, paid: true, wantErr: "Link button"},
+		{name: "link items", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{row(menu(menuLink("Go", "https://example.com")))}}, paid: true},
+		{name: "panel items are not available", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{row(menu(menuPanel(1)))}}, paid: true, wantErr: "Panel item"},
+		{name: "the own panel item is not available", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{row(menu(menuOwnPanel()))}}, paid: true, wantErr: "Menu item"},
 		{name: "avatar placeholder embedded in a longer url", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{gallery("https://example.com/" + types.AvatarUrlPlaceholder)}}, paid: true, wantErr: "Media gallery"},
 		{name: "avatar placeholder with surrounding spaces", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{gallery(" " + types.AvatarUrlPlaceholder)}}, paid: true, wantErr: "Media gallery"},
 		{name: "avatar placeholder in upper case", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{gallery("%AVATAR_URL%")}}, paid: true, wantErr: "Media gallery"},
@@ -268,13 +273,16 @@ func TestValidateMultiPanelComponents(t *testing.T) {
 		{name: "button mode, 6 unplaced reserves 2 rows and 6 buttons", data: multiPanelCreateData{UsesComponentsV2: true, Panels: panelConfigs(1, 2, 3, 4, 5, 6), Components: texts(32)}},
 		{name: "button mode, 6 unplaced and one over", data: multiPanelCreateData{UsesComponentsV2: true, Panels: panelConfigs(1, 2, 3, 4, 5, 6), Components: texts(33)}, wantErr: "Too many components"},
 		{name: "button mode, 5 unplaced reserves 1 row", data: multiPanelCreateData{UsesComponentsV2: true, Panels: panelConfigs(1, 2, 3, 4, 5), Components: texts(34)}},
+		{name: "button mode, placing a panel as an item frees its button", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels, Components: append(texts(34), row(menu(menuPanel(1))))}},
+		{name: "button mode, placing a panel as an item one over", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels, Components: append(texts(35), row(menu(menuPanel(1))))}, wantErr: "Too many components"},
+		{name: "placed dropdown with every panel placed as items", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: []component.Component{row(menu(menuPanel(1), menuPanel(2), menuPanel(3))), row(dropdownNode())}}, wantErr: "already placed"},
 
 		{name: "dropdown mode reserves 2", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: texts(38)}},
 		{name: "dropdown mode reserves 2, one over", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: texts(39)}, wantErr: "Too many components"},
 		{name: "placed dropdown reserves nothing extra", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: append(texts(38), row(dropdownNode()))}},
 		{name: "placed dropdown over the limit", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: append(texts(39), row(dropdownNode()))}, wantErr: "Too many components"},
 		{name: "dropdown mode with every panel placed reserves nothing", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: append(texts(36), row(panelBtn(1), panelBtn(2), panelBtn(3)))}},
-		{name: "placed dropdown with every panel placed as a button", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: []component.Component{row(panelBtn(1), panelBtn(2), panelBtn(3)), row(dropdownNode())}}, wantErr: "already placed as a button"},
+		{name: "placed dropdown with every panel placed as a button", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: []component.Component{row(panelBtn(1), panelBtn(2), panelBtn(3)), row(dropdownNode())}}, wantErr: "already placed"},
 		{name: "placed dropdown in button mode", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels, Components: []component.Component{row(dropdownNode())}}, wantErr: "Dropdown"},
 
 		{name: "empty tree", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels}},
@@ -337,6 +345,8 @@ func TestStripUnknownPlacements(t *testing.T) {
 		{"link buttons and the dropdown are untouched", panelConfigs(1), []component.Component{row(linkBtn("Go", "https://example.com")), row(dropdownNode())}, 2},
 		{"malformed marker left for validation", panelConfigs(1), []component.Component{row(component.BuildButton(component.Button{CustomId: "panel:abc"}))}, 1},
 		{"empty tree", panelConfigs(1), nil, 0},
+		{"a menu left empty is removed with its row", panelConfigs(1), []component.Component{text("a"), row(menu(menuPanel(2)))}, 1},
+		{"a section whose menu is emptied goes with it", panelConfigs(1), []component.Component{section(menu(menuPanel(2)), text("a"))}, 0},
 	}
 
 	for _, tt := range tests {
@@ -346,6 +356,17 @@ func TestStripUnknownPlacements(t *testing.T) {
 			require.Len(t, d.Components, tt.want)
 		})
 	}
+
+	t.Run("unknown items are removed from a menu", func(t *testing.T) {
+		d := multiPanelCreateData{Panels: panelConfigs(1), Components: []component.Component{row(menuGroups(
+			component.OverflowMenuGroup{Components: []component.MenuActionItem{menuPanel(2)}},
+			component.OverflowMenuGroup{Label: strPtr("Kept"), Components: []component.MenuActionItem{menuPanel(1), menuPanel(3), menuLink("Go", "https://example.com"), {CustomId: "panel:abc"}}},
+		))}}
+
+		d.stripUnknownPlacements()
+		groups := d.Components[0].ComponentData.(component.ActionRow).Components[0].ComponentData.(component.OverflowMenu).Groups
+		require.Equal(t, []component.OverflowMenuGroup{{Label: strPtr("Kept"), Components: []component.MenuActionItem{menuPanel(1), menuLink("Go", "https://example.com"), {CustomId: "panel:abc"}}}}, groups)
+	})
 }
 
 func TestStripUnknownPlacements_ThenValidates(t *testing.T) {

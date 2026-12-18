@@ -1,6 +1,7 @@
 import type { GuildChannel, GuildRole, User } from "@/types";
 import DiscordContent from "../DiscordContent";
 import Button from "./Button";
+import OverflowMenu, { type OverflowMenuGroup } from "./OverflowMenu";
 
 interface SectionProps {
   entities?: {
@@ -24,6 +25,7 @@ interface SectionProps {
     label?: string;
     url?: string;
     disabled?: boolean;
+    groups?: OverflowMenuGroup[];
   } | null;
 }
 
@@ -59,6 +61,7 @@ export default function Section({ textComponents = [], accessory = null, entitie
             disabled={accessory.disabled}
           />
         )}
+        {accessory?.type === 25 && <OverflowMenu groups={accessory.groups} />}
       </div>
     </div>
   );

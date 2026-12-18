@@ -6,6 +6,7 @@ import (
 
 	"github.com/TicketsBot-cloud/common/premium"
 	"github.com/TicketsBot-cloud/database"
+	"github.com/TicketsBot-cloud/gdl/objects/interaction/component"
 	"github.com/gin-gonic/gin"
 	"github.com/ticketsbot-cloud/dashboard/backend/app"
 	"github.com/ticketsbot-cloud/dashboard/backend/botcontext"
@@ -14,8 +15,9 @@ import (
 )
 
 const (
-	componentsV2PremiumMessage     = "Components v2 messages require premium. Switch them back to Classic to save."
-	componentsV2UnavailableMessage = "Components v2 messages aren't available for this server yet. Switch them back to Classic to save."
+	componentsV2PremiumMessage      = "Components v2 messages require premium. Switch them back to Classic to save."
+	componentsV2UnavailableMessage  = "Components v2 messages aren't available for this server yet. Switch them back to Classic to save."
+	overflowMenusUnavailableMessage = "Overflow menus aren't available for this server yet. Remove them to save."
 )
 
 func hasPaidPremium(ctx context.Context, guildId uint64, botContext *botcontext.BotContext) (bool, error) {
@@ -27,16 +29,16 @@ func hasPaidPremium(ctx context.Context, guildId uint64, botContext *botcontext.
 	return tier > premium.None, nil
 }
 
-func componentsV2BuilderEnabled(ctx context.Context, userId, guildId uint64, tier premium.PremiumTier) bool {
+func builderFlagEnabled(ctx context.Context, key string, userId, guildId uint64, tier premium.PremiumTier) bool {
 	attributes := utils.DashboardFlagAttributes(ctx, userId).WithGuild(guildId).WithPremiumTier(int8(tier))
-	return utils.FeatureFlags.IsEnabled(ctx, "202608_COMPONENTS_V2_BUILDER", attributes)
+	return utils.FeatureFlags.IsEnabled(ctx, key, attributes)
 }
 
-func componentsV2Gate(c *gin.Context, userId, guildId uint64, botContext *botcontext.BotContext, entering, usesV2 bool, votingTier, paidTier *premium.PremiumTier, internalMessage string) (hasPaid, ok bool) {
+func componentsV2Gate(c *gin.Context, userId, guildId uint64, botContext *botcontext.BotContext, entering, addsOverflowMenus, usesV2 bool, votingTier, paidTier *premium.PremiumTier, internalMessage string) (hasPaid, ok bool) {
 	// TODO: Remove post-beta
 	paidTier = utils.Ptr(premium.Premium)
 
-	if entering {
+	if entering || addsOverflowMenus {
 		// A paid tier is also the voting-inclusive one: voting only counts without paid premium.
 		if votingTier == nil && paidTier != nil && *paidTier > premium.None {
 			votingTier = paidTier
@@ -53,8 +55,13 @@ func componentsV2Gate(c *gin.Context, userId, guildId uint64, botContext *botcon
 		// 	votingTier = &tier
 		// }
 
-		if !componentsV2BuilderEnabled(c, userId, guildId, *votingTier) {
+		if entering && !builderFlagEnabled(c, "202608_COMPONENTS_V2_BUILDER", userId, guildId, *votingTier) {
 			c.JSON(403, utils.ErrorStr(componentsV2UnavailableMessage))
+			return false, false
+		}
+
+		if addsOverflowMenus && !builderFlagEnabled(c, "202611_OVERFLOW_MENUS", userId, guildId, *votingTier) {
+			c.JSON(403, utils.ErrorStr(overflowMenusUnavailableMessage))
 			return false, false
 		}
 	}
@@ -91,4 +98,31 @@ func (p *panelBody) usesComponentsV2() bool {
 
 func (d *multiPanelCreateData) entersComponentsV2(stored database.MultiPanel) bool {
 	return d.UsesComponentsV2 && !stored.UsesComponentsV2
+}
+
+func (p *panelBody) addsOverflowMenus(stored database.Panel) bool {
+	submitted := (p.MessageUsesComponentsV2 && hasOverflowMenu(p.MessageComponents)) ||
+		(p.WelcomeMessageUsesComponentsV2 && hasOverflowMenu(p.WelcomeMessageComponents))
+
+	return submitted && !storedHasOverflowMenu(stored.MessageComponents) && !storedHasOverflowMenu(stored.WelcomeMessageComponents)
+}
+
+func (d *multiPanelCreateData) addsOverflowMenus(stored database.MultiPanel) bool {
+	return d.UsesComponentsV2 && hasOverflowMenu(d.Components) && !storedHasOverflowMenu(stored.Components)
+}
+
+func storedHasOverflowMenu(raw *string) bool {
+	tree, _ := unmarshalComponents(raw)
+	return hasOverflowMenu(tree)
+}
+
+func hasOverflowMenu(tree []component.Component) bool {
+	found := false
+	mapComponentTree(tree, func(c component.Component) (component.Component, bool) {
+		_, isMenu := c.ComponentData.(component.OverflowMenu)
+		found = found || isMenu
+		return c, true
+	})
+
+	return found
 }

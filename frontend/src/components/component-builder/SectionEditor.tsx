@@ -1,6 +1,13 @@
 import { useId, useLayoutEffect, useRef, type FC } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPlus, faTrash, faImage, faLink, faTicket } from "@fortawesome/free-solid-svg-icons";
+import {
+  faEllipsis,
+  faPlus,
+  faTrash,
+  faImage,
+  faLink,
+  faTicket,
+} from "@fortawesome/free-solid-svg-icons";
 import Button from "@/components/Button";
 import Select from "@/components/Select";
 import TextInput from "@/components/TextInput";
@@ -15,6 +22,7 @@ import {
   MAX_TEXT_CHARACTERS,
   MAX_URL_LENGTH,
   blankTextError,
+  createOverflowMenu,
   linkLabelError,
   linkUrlError,
   mediaUrlError,
@@ -22,6 +30,7 @@ import {
   type V2Section,
   type V2TextChild,
 } from "@/lib/component-tree";
+import OverflowMenuEditor from "./OverflowMenuEditor";
 import PanelButtonTag from "./PanelButtonTag";
 import { THIS_PANEL_PICKER, type PickerPanel } from "./picker-panels";
 
@@ -30,7 +39,9 @@ interface SectionEditorProps {
   onChange: (updated: V2Section) => void;
   allowAvatarPlaceholder?: boolean;
   availablePanels?: PickerPanel[];
+  allPanels?: PickerPanel[];
   saveAttempted?: boolean;
+  overflowMenusEnabled?: boolean;
 }
 
 const SectionEditor: FC<SectionEditorProps> = ({
@@ -38,7 +49,9 @@ const SectionEditor: FC<SectionEditorProps> = ({
   onChange,
   allowAvatarPlaceholder,
   availablePanels,
+  allPanels,
   saveAttempted = false,
+  overflowMenusEnabled = false,
 }) => {
   const hintId = useId();
   const countId = useId();
@@ -81,6 +94,8 @@ const SectionEditor: FC<SectionEditorProps> = ({
   const linkButtonAccessory = value.accessory?.kind === "link_button" ? value.accessory : undefined;
   const panelButtonAccessory =
     value.accessory?.kind === "panel_button" ? value.accessory : undefined;
+  const overflowMenuAccessory =
+    value.accessory?.kind === "overflow_menu" ? value.accessory : undefined;
 
   return (
     <div className="flex flex-col gap-3">
@@ -146,9 +161,7 @@ const SectionEditor: FC<SectionEditorProps> = ({
               className="w-fit text-sm font-medium"
               visuallyDisabled={availablePanels.length === 0}
               aria-describedby={availablePanels.length === 0 ? hintId : undefined}
-              title={
-                availablePanels.length === 0 ? "Every panel button is already placed" : undefined
-              }
+              title={availablePanels.length === 0 ? "Every panel is already placed" : undefined}
               onClick={() => {
                 const panelId = availablePanels[0]?.panel_id;
                 if (panelId === undefined) return;
@@ -158,9 +171,18 @@ const SectionEditor: FC<SectionEditorProps> = ({
               <FontAwesomeIcon icon={faTicket} /> Panel button
             </Button>
           )}
+          {overflowMenusEnabled && (
+            <Button
+              variant="dashed"
+              className="w-fit text-sm font-medium"
+              onClick={() => chooseAccessory(createOverflowMenu())}
+            >
+              <FontAwesomeIcon icon={faEllipsis} /> Overflow menu
+            </Button>
+          )}
           {availablePanels !== undefined && availablePanels.length === 0 && (
             <span id={hintId} hidden>
-              Every panel button is already placed
+              Every panel is already placed
             </span>
           )}
         </div>
@@ -269,7 +291,7 @@ const SectionEditor: FC<SectionEditorProps> = ({
       {panelButtonAccessory && (
         <div ref={accessoryRef} className="p-3 rounded bg-gray-900/40 flex flex-col gap-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex-1 flex items-center gap-2">
+            <div className="flex-1 flex flex-wrap items-center gap-2">
               {panelButtonAccessory.panel_id === THIS_PANEL_PICKER.panel_id ? (
                 <span className="flex-1 text-sm text-gray-200">{THIS_PANEL_PICKER.label}</span>
               ) : (
@@ -310,6 +332,25 @@ const SectionEditor: FC<SectionEditorProps> = ({
               <FontAwesomeIcon icon={faTrash} aria-hidden="true" />
             </Button>
           </div>
+        </div>
+      )}
+
+      {overflowMenuAccessory && (
+        <div ref={accessoryRef}>
+          <OverflowMenuEditor
+            name="Overflow menu"
+            groups={overflowMenuAccessory.groups}
+            onChange={(groups) =>
+              onChange({ ...value, accessory: { ...overflowMenuAccessory, groups } })
+            }
+            onRemove={() => {
+              focusAccessoryChoices();
+              onChange({ ...value, accessory: undefined });
+            }}
+            unplacedPanels={availablePanels}
+            allPanels={allPanels}
+            saveAttempted={saveAttempted}
+          />
         </div>
       )}
     </div>

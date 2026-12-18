@@ -122,7 +122,7 @@ func UpdatePanel(c *gin.Context) {
 		return
 	}
 
-	hasPaid, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(existing), data.usesComponentsV2(), &premiumTier, nil, "Failed to update panel")
+	hasPaid, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(existing), data.addsOverflowMenus(existing), data.usesComponentsV2(), &premiumTier, nil, "Failed to update panel")
 	if !ok {
 		return
 	}

@@ -6,7 +6,7 @@ import Button from "@/components/Button";
 import ConfirmModal from "@/components/modals/ConfirmModal";
 import { useGuildPremium } from "@/hooks/queries/useGuild";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
-import { COMPONENTS_V2_BUILDER_FLAG } from "@/lib/feature-flags";
+import { COMPONENTS_V2_BUILDER_FLAG, OVERFLOW_MENUS_FLAG } from "@/lib/feature-flags";
 import {
   EMPTY_TREE_MESSAGE,
   MAX_COMPONENTS,
@@ -78,6 +78,7 @@ const ComponentsV2Section: FC<ComponentsV2SectionProps> = ({
   const hintId = useId();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { enabled: builderEnabled } = useFeatureFlag(COMPONENTS_V2_BUILDER_FLAG, guildId);
+  const { enabled: overflowMenusEnabled } = useFeatureFlag(OVERFLOW_MENUS_FLAG, guildId);
   const { data: premiumState = null } = useGuildPremium(guildId, false);
 
   const canEnterV2 = builderEnabled === true || storedIsV2;
@@ -186,6 +187,7 @@ const ComponentsV2Section: FC<ComponentsV2SectionProps> = ({
                   availablePanels={placement?.availablePanels}
                   allPanels={placement?.allPanels}
                   selectMenuModeOn={placement?.selectMenuModeOn}
+                  overflowMenusEnabled={overflowMenusEnabled === true}
                   saveAttempted={saveAttempted}
                   blockErrors={blockErrors}
                 />

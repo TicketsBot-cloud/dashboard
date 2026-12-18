@@ -1,4 +1,5 @@
 import Button from "./Button";
+import OverflowMenu, { type OverflowMenuGroup } from "./OverflowMenu";
 import SelectMenu from "./SelectMenu";
 
 interface ActionRowProps {
@@ -17,6 +18,7 @@ interface ActionRowProps {
       description?: string;
       emoji?: { name: string };
     }>;
+    groups?: OverflowMenuGroup[];
   }>;
 }
 
@@ -38,6 +40,8 @@ export default function ActionRow({ components = [] }: ActionRowProps) {
                   disabled={component.disabled}
                 />
               );
+            } else if (component.type === 25) {
+              return <OverflowMenu key={index} groups={component.groups} />;
             } else if (component.type === 3) {
               return (
                 <SelectMenu

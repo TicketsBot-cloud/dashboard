@@ -53,6 +53,7 @@ interface BlockListProps {
   availablePanels?: PickerPanel[];
   allPanels?: PickerPanel[];
   selectMenuModeOn?: boolean;
+  overflowMenusEnabled?: boolean;
   saveAttempted?: boolean;
   blockErrors?: Map<string, string[]>;
 }
@@ -71,6 +72,7 @@ const BlockList: FC<BlockListProps> = ({
   availablePanels,
   allPanels,
   selectMenuModeOn,
+  overflowMenusEnabled,
   saveAttempted,
   blockErrors,
 }) => {
@@ -153,6 +155,7 @@ const BlockList: FC<BlockListProps> = ({
                 availablePanels={availablePanels}
                 allPanels={allPanels}
                 selectMenuModeOn={selectMenuModeOn}
+                overflowMenusEnabled={overflowMenusEnabled}
                 saveAttempted={saveAttempted}
                 blockErrors={blockErrors}
               />
@@ -168,6 +171,8 @@ const BlockList: FC<BlockListProps> = ({
                     ? withOwnPanel(availablePanels, allPanels, block.accessory.panel_id)
                     : availablePanels
                 }
+                allPanels={allPanels}
+                overflowMenusEnabled={overflowMenusEnabled}
               />
             )}
             {block.type === "text_display" && (
@@ -195,6 +200,7 @@ const BlockList: FC<BlockListProps> = ({
                 saveAttempted={saveAttempted}
                 unplacedPanels={availablePanels}
                 allPanels={allPanels}
+                overflowMenusEnabled={overflowMenusEnabled}
               />
             )}
             {block.type === "panel_select" && (

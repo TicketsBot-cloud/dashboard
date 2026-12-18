@@ -26,6 +26,7 @@ import (
 type panelMessageData struct {
 	ChannelId uint64
 
+	Name                     *string
 	Title, Content, CustomId string
 	Colour                   *int
 	ImageUrl, ThumbnailUrl   *string
@@ -91,6 +92,7 @@ func panelIntoMessageData(panel database.Panel, showBranding bool) panelMessageD
 
 	data := panelMessageData{
 		ChannelId:      panel.ChannelId,
+		Name:           panel.Name,
 		Title:          panel.Title,
 		Content:        panel.Content,
 		CustomId:       panel.CustomId,
@@ -158,9 +160,21 @@ func (p *panelMessageData) systemButton() component.Component {
 func (p *panelMessageData) v2Components() []component.Component {
 	placed := false
 	tree := mapComponentTree(p.Components, func(c component.Component) (component.Component, bool) {
-		if b, ok := c.ComponentData.(component.Button); ok && b.Url == nil && b.CustomId == ownPanelCustomId {
-			placed = true
-			return component.BuildButton(p.button()), true
+		switch data := c.ComponentData.(type) {
+		case component.Button:
+			if data.Url == nil && data.CustomId == ownPanelCustomId {
+				placed = true
+				return component.BuildButton(p.button()), true
+			}
+		case component.OverflowMenu:
+			return mapOverflowMenu(data, func(item component.MenuActionItem) (component.MenuActionItem, bool) {
+				if item.Url != nil || item.CustomId != ownPanelCustomId {
+					return item, isResolvableLinkItem(item)
+				}
+
+				placed = true
+				return panelMenuItem(p.button(), panelDisplayName(p.Name, p.Title), nil), true
+			})
 		}
 
 		return c, true

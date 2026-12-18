@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -89,6 +90,14 @@ func getEffectiveLabel(panel database.Panel, customLabel *string) string {
 		return *customLabel
 	}
 	return panel.ButtonLabel
+}
+
+func panelDisplayName(name *string, title string) string {
+	if name != nil && *name != "" {
+		return *name
+	}
+
+	return title
 }
 
 func getEffectiveEmoji(panel database.Panel, customEmojiName *string, customEmojiId *uint64) *string {
@@ -198,6 +207,17 @@ func (d *multiPanelMessageData) buildComponents(panels []database.PanelWithCusto
 	}
 
 	placed := make(map[int]bool)
+	place := func(customId string, url *string) (database.PanelWithCustomization, bool) {
+		panelId, ok := parsePanelPlacement(customId)
+		pwc, found := byId[panelId]
+		if !ok || !found || url != nil || placed[panelId] {
+			return pwc, false
+		}
+
+		placed[panelId] = true
+		return pwc, true
+	}
+
 	tree = mapComponentTree(d.Components, func(c component.Component) (component.Component, bool) {
 		switch data := c.ComponentData.(type) {
 		case component.Button:
@@ -205,18 +225,25 @@ func (d *multiPanelMessageData) buildComponents(panels []database.PanelWithCusto
 				return c, isResolvableLinkButton(data)
 			}
 
-			panelId, ok := parsePanelPlacement(data.CustomId)
-			if !ok || data.Url != nil || placed[panelId] {
-				return component.Component{}, false
-			}
-
-			pwc, ok := byId[panelId]
+			pwc, ok := place(data.CustomId, data.Url)
 			if !ok {
 				return component.Component{}, false
 			}
 
-			placed[panelId] = true
 			return component.BuildButton(buildResolvedPanelButton(pwc)), true
+		case component.OverflowMenu:
+			return mapOverflowMenu(data, func(item component.MenuActionItem) (component.MenuActionItem, bool) {
+				if item.CustomId == "" {
+					return item, isResolvableLinkItem(item)
+				}
+
+				pwc, ok := place(item.CustomId, item.Url)
+				if !ok {
+					return component.MenuActionItem{}, false
+				}
+
+				return panelMenuItem(buildResolvedPanelButton(pwc), panelDisplayName(pwc.Name, pwc.Title), effectiveDescription(pwc.Description)), true
+			})
 		case component.SelectMenu:
 			return c, d.SelectMenu && data.CustomId == panelDropdownCustomId
 		case component.TextDisplay, component.MediaGallery, component.Separator, component.Thumbnail:
@@ -256,6 +283,48 @@ func (d *multiPanelMessageData) buildComponents(panels []database.PanelWithCusto
 
 func isResolvableLinkButton(b component.Button) bool {
 	return b.Style == component.ButtonStyleLink && b.Url != nil && *b.Url != ""
+}
+
+func isResolvableLinkItem(item component.MenuActionItem) bool {
+	return item.Style == component.MenuActionItemStyleLink && item.Url != nil && *item.Url != ""
+}
+
+func mapOverflowMenu(m component.OverflowMenu, fn func(component.MenuActionItem) (component.MenuActionItem, bool)) (component.Component, bool) {
+	groups := make([]component.OverflowMenuGroup, 0, len(m.Groups))
+	for _, group := range m.Groups {
+		items := make([]component.MenuActionItem, 0, len(group.Components))
+		for _, item := range group.Components {
+			if resolved, ok := fn(item); ok {
+				items = append(items, resolved)
+			}
+		}
+
+		if len(items) > 0 {
+			group.Components = items
+			groups = append(groups, group)
+		}
+	}
+
+	m.Groups = groups
+	return component.BuildOverflowMenu(m), len(groups) > 0
+}
+
+func panelMenuItem(b component.Button, fallbackLabel string, description *string) component.MenuActionItem {
+	style := component.MenuActionItemStyleDefault
+	if b.Style == component.ButtonStyleDanger {
+		style = component.MenuActionItemStyleDanger
+	}
+
+	label := []rune(cmp.Or(b.Label, fallbackLabel))
+
+	return component.MenuActionItem{
+		Label:       string(label[:min(len(label), maxButtonLabelLength)]),
+		CustomId:    b.CustomId,
+		Style:       style,
+		Description: description,
+		Emoji:       b.Emoji,
+		Disabled:    b.Disabled,
+	}
 }
 
 func mapComponentTree(nodes []component.Component, fn func(component.Component) (component.Component, bool)) []component.Component {

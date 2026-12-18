@@ -12,6 +12,7 @@ import (
 	"github.com/TicketsBot-cloud/database"
 	"github.com/TicketsBot-cloud/gdl/objects/channel/embed"
 	"github.com/TicketsBot-cloud/gdl/objects/channel/message"
+	"github.com/TicketsBot-cloud/gdl/objects/guild/emoji"
 	"github.com/TicketsBot-cloud/gdl/objects/interaction/component"
 	"github.com/TicketsBot-cloud/gdl/rest"
 	"github.com/TicketsBot-cloud/gdl/rest/request"
@@ -94,6 +95,58 @@ func TestPanelMessageData_BuildEditData(t *testing.T) {
 
 		stored := tree[0].ComponentData.(component.Container).Components[0].ComponentData.(component.Section)
 		require.Equal(t, ownPanelCustomId, stored.Accessory.ComponentData.(component.Button).CustomId)
+	})
+
+	t.Run("v2 resolves the own panel item in place", func(t *testing.T) {
+		tests := []struct {
+			name, label string
+			panelName   *string
+			wantLabel   string
+		}{
+			{name: "button label", label: "Open a ticket", panelName: strPtr("Billing"), wantLabel: "Open a ticket"},
+			{name: "name when the label is empty", panelName: strPtr("Billing"), wantLabel: "Billing"},
+			{name: "title when the label and name are empty", panelName: strPtr(""), wantLabel: "Support"},
+			{name: "long name cut to the label limit", panelName: strPtr(strings.Repeat("é", 100)), wantLabel: strings.Repeat("é", 80)},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				p := &panelMessageData{
+					UsesComponentsV2: true,
+					Components:       []component.Component{row(menu(menuLink("Docs", "https://example.com"), menuOwnPanel()))},
+					Name:             tt.panelName,
+					Title:            "Support",
+					ButtonLabel:      tt.label,
+					CustomId:         "open_ticket",
+					ButtonStyle:      component.ButtonStyleDanger,
+					ButtonDisabled:   true,
+					Emoji:            &emoji.Emoji{Name: "🎫"},
+				}
+
+				data := p.buildEditData()
+				require.Len(t, data.Components, 1, "a placed item needs no open ticket row")
+
+				items := menuItems(t, data.Components[0].ComponentData.(component.ActionRow).Components[0])
+				require.Equal(t, []component.MenuActionItem{
+					menuLink("Docs", "https://example.com"),
+					{Label: tt.wantLabel, CustomId: "open_ticket", Style: component.MenuActionItemStyleDanger, Emoji: &emoji.Emoji{Name: "🎫"}, Disabled: true},
+				}, items)
+			})
+		}
+	})
+
+	t.Run("v2 drops items it cannot resolve", func(t *testing.T) {
+		p := &panelMessageData{
+			UsesComponentsV2: true,
+			Components:       []component.Component{text("hi"), row(menu(menuPanel(3), component.MenuActionItem{Label: "x", Style: component.MenuActionItemStyleDefault, Url: strPtr("https://example.com")}))},
+			ButtonLabel:      "Open a ticket",
+			CustomId:         "open_ticket",
+		}
+
+		data := p.buildEditData()
+		require.Len(t, data.Components, 2)
+		require.Equal(t, component.ComponentTextDisplay, data.Components[0].Type)
+		require.Equal(t, "open_ticket", rowButtons(t, data.Components[1])[0].CustomId)
 	})
 
 	t.Run("classic is unchanged", func(t *testing.T) {
@@ -325,6 +378,7 @@ func TestMultiPanelMessageData_RendersEmpty(t *testing.T) {
 	}{
 		{name: "row of placements", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{row(panelBtn(1), panelBtn(2))}}, want: true},
 		{name: "sections with panel accessories", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{container(section(panelBtn(1), text("a")))}}, want: true},
+		{name: "menus of panel items", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{row(menu(menuPanel(1))), section(menu(menuPanel(2)), text("a"))}}, want: true},
 		{name: "empty tree", data: multiPanelMessageData{UsesComponentsV2: true}, want: true},
 		{name: "placed dropdown", data: multiPanelMessageData{UsesComponentsV2: true, SelectMenu: true, Components: []component.Component{row(dropdownNode())}}, want: true},
 		{name: "text and placements", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{text("a"), row(panelBtn(1))}}},
@@ -352,6 +406,19 @@ func rowButtons(t *testing.T, c component.Component) []component.Button {
 		require.True(t, ok)
 	}
 	return buttons
+}
+
+func menuItems(t *testing.T, c component.Component) []component.MenuActionItem {
+	t.Helper()
+
+	m, ok := c.ComponentData.(component.OverflowMenu)
+	require.True(t, ok)
+
+	var items []component.MenuActionItem
+	for _, group := range m.Groups {
+		items = append(items, group.Components...)
+	}
+	return items
 }
 
 func TestBuildComponents_Classic(t *testing.T) {
@@ -577,6 +644,76 @@ func TestBuildComponents_V2(t *testing.T) {
 		require.Len(t, tree, 1)
 	})
 
+	t.Run("panel items resolved in place", func(t *testing.T) {
+		described := testPanel(2, "", "c2")
+		described.Title = "Two title"
+		described.ButtonStyle = int(component.ButtonStyleDanger)
+		described.Disabled = true
+		described.EmojiName = strPtr("🎫")
+		described.Description = strPtr("About two")
+
+		named := testPanel(3, "", "c3")
+		named.Name = strPtr("Three name")
+
+		custom := testPanel(1, "One", "c1")
+		custom.ButtonStyle = int(component.ButtonStyleSuccess)
+		custom.CustomLabel = strPtr("Custom one")
+		custom.Description = strPtr("")
+
+		d := multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{
+			section(menu(menuPanel(2), menuLink("Docs", "https://example.com")), text("side")),
+			row(menuGroups(
+				component.OverflowMenuGroup{Label: strPtr("More"), Components: []component.MenuActionItem{menuPanel(3)}},
+				component.OverflowMenuGroup{Components: []component.MenuActionItem{menuPanel(1)}},
+			)),
+		}}
+
+		tree, system := d.buildComponents([]database.PanelWithCustomization{custom, described, named})
+		require.Nil(t, system)
+		require.Len(t, tree, 2)
+
+		require.Equal(t, []component.MenuActionItem{
+			{Label: "Two title", CustomId: "c2", Style: component.MenuActionItemStyleDanger, Description: strPtr("About two"), Emoji: &emoji.Emoji{Name: "🎫"}, Disabled: true},
+			menuLink("Docs", "https://example.com"),
+		}, menuItems(t, tree[0].ComponentData.(component.Section).Accessory))
+
+		rowMenu := tree[1].ComponentData.(component.ActionRow).Components[0]
+		require.Equal(t, strPtr("More"), rowMenu.ComponentData.(component.OverflowMenu).Groups[0].Label)
+		require.Equal(t, []component.MenuActionItem{
+			{Label: "Three name", CustomId: "c3", Style: component.MenuActionItemStyleDefault},
+			{Label: "Custom one", CustomId: "c1", Style: component.MenuActionItemStyleDefault},
+		}, menuItems(t, rowMenu))
+	})
+
+	t.Run("stale and repeated items dropped with what they empty", func(t *testing.T) {
+		d := multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{
+			row(panelBtn(1), menuGroups(
+				component.OverflowMenuGroup{Label: strPtr("Gone"), Components: []component.MenuActionItem{menuPanel(99), menuPanel(1)}},
+				component.OverflowMenuGroup{Components: []component.MenuActionItem{menuPanel(2), menuPanel(2)}},
+			)),
+			section(menu(menuPanel(98)), text("side")),
+			row(menu(menuPanel(97))),
+			container(row(menu(menuPanel(96))), text("kept")),
+		}}
+
+		tree, system := d.buildComponents(panels)
+		require.Len(t, tree, 2)
+
+		first := tree[0].ComponentData.(component.ActionRow).Components
+		require.Len(t, first, 2)
+		require.Equal(t, "c1", first[0].ComponentData.(component.Button).CustomId)
+
+		groups := first[1].ComponentData.(component.OverflowMenu).Groups
+		require.Len(t, groups, 1)
+		require.Len(t, groups[0].Components, 1)
+		require.Equal(t, "c2", groups[0].Components[0].CustomId)
+
+		require.Len(t, tree[1].ComponentData.(component.Container).Components, 1)
+
+		require.Len(t, system, 1)
+		require.Equal(t, "c3", rowButtons(t, system[0])[0].CustomId)
+	})
+
 	t.Run("link button and link accessory kept", func(t *testing.T) {
 		d := multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{
 			row(linkBtn("Docs", "https://example.com")),
@@ -603,6 +740,15 @@ func TestBuildComponents_NoMarkerReachesDiscord(t *testing.T) {
 		container(row(panelBtn(98)), section(panelBtn(97), text("a")), row(panelBtn(2))),
 		section(component.BuildButton(component.Button{Label: "x", Style: component.ButtonStylePrimary, CustomId: "panel:5"}), text("a")),
 		row(component.BuildSelectMenu(component.SelectMenu{CustomId: "something-else"})),
+		row(menu(
+			menuPanel(99),
+			component.MenuActionItem{Label: "x", CustomId: "panel:abc"},
+			component.MenuActionItem{Label: "x", CustomId: "close"},
+			component.MenuActionItem{Label: "x", Style: component.MenuActionItemStyleLink, CustomId: "panel:2", Url: strPtr("https://example.com")},
+			component.MenuActionItem{Label: "x", Style: component.MenuActionItemStyleDefault, Url: strPtr("https://example.com/close")},
+			menuOwnPanel(),
+		)),
+		section(menu(menuPanel(5)), text("a")),
 		component.BuildLabel(component.Label{Label: "x"}),
 		component.Component{Type: component.ComponentInputText, ComponentData: component.InputText{}},
 		component.BuildFile(component.File{}),
@@ -619,6 +765,8 @@ func TestBuildComponents_NoMarkerReachesDiscord(t *testing.T) {
 		require.False(t, strings.Contains(string(raw), "panel:"), "marker leaked into the outgoing payload: %s", raw)
 		require.NotContains(t, string(raw), `"custom_id":"close"`)
 		require.NotContains(t, string(raw), "something-else")
+		require.NotContains(t, string(raw), "example.com/close")
+		require.NotContains(t, string(raw), `"type":25`)
 		require.NotContains(t, string(raw), `"type":19`)
 		require.NotContains(t, string(raw), `"type":13`)
 	}

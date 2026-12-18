@@ -49,6 +49,8 @@ import EmbedFieldsEditor from "@/components/EmbedFieldsEditor";
 import { useApiErrorHandler } from "@/hooks/useApiErrorHandler";
 import ComponentsV2Section from "@/components/component-builder/ComponentsV2Section";
 import {
+  MAX_BUTTON_LABEL_LENGTH,
+  MAX_MENU_DESCRIPTION_LENGTH,
   fromApiComponents,
   getPlacedPanelIds,
   hasPanelSelectBlock,
@@ -157,6 +159,7 @@ const MultiPanelsPage: FC = () => {
             ? (customGuildEmoji.animated ?? false)
             : p.emoji_animated,
           use_custom_emoji: hasCustomEmoji ? !!customEmojiId : p.use_custom_emoji,
+          description: entry.description,
         },
       ];
     });
@@ -274,6 +277,7 @@ const MultiPanelsPage: FC = () => {
 
   const resolvedPanels = getPreviewButtons();
   const placedPanelIds = getPlacedPanelIds(componentTree);
+  const menuItemPanelIds = getPlacedPanelIds(componentTree, true);
   const hasPlacedSelect = hasPanelSelectBlock(componentTree);
   const defaultRowPanels = hasPlacedSelect
     ? []
@@ -461,13 +465,15 @@ const MultiPanelsPage: FC = () => {
                     missing={needsLabel}
                     placeholder={panel?.button_label || "Leave empty to use default"}
                     value={entry.custom_label || ""}
+                    maxLength={MAX_BUTTON_LABEL_LENGTH}
                     onChange={(v) => updatePanelCustomization(entry.panel_id, "custom_label", v)}
                   />
-                  {multiPanel.select_menu && (
+                  {(multiPanel.select_menu || (isV2 && menuItemPanelIds.has(entry.panel_id))) && (
                     <TextInput
                       label="Description"
                       placeholder="Optional description"
                       value={entry.description || ""}
+                      maxLength={MAX_MENU_DESCRIPTION_LENGTH}
                       onChange={(v) => updatePanelCustomization(entry.panel_id, "description", v)}
                     />
                   )}

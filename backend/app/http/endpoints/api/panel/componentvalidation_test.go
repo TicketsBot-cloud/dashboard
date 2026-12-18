@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,6 +42,30 @@ func ownPanelBtn() component.Component {
 
 func dropdownNode() component.Component {
 	return component.BuildSelectMenu(component.SelectMenu{CustomId: "multipanel", Placeholder: "ignored"})
+}
+
+func menuLink(label, url string) component.MenuActionItem {
+	return component.MenuActionItem{Label: label, Style: component.MenuActionItemStyleLink, Url: strPtr(url)}
+}
+
+func menuLinks(n int) []component.MenuActionItem {
+	return slices.Repeat([]component.MenuActionItem{menuLink("Go", "https://example.com")}, n)
+}
+
+func menuPanel(id int) component.MenuActionItem {
+	return component.MenuActionItem{Style: component.MenuActionItemStyleDefault, CustomId: fmt.Sprintf("panel:%d", id)}
+}
+
+func menuOwnPanel() component.MenuActionItem {
+	return component.MenuActionItem{Style: component.MenuActionItemStyleDefault, CustomId: ownPanelCustomId}
+}
+
+func menu(items ...component.MenuActionItem) component.Component {
+	return menuGroups(component.OverflowMenuGroup{Components: items})
+}
+
+func menuGroups(groups ...component.OverflowMenuGroup) component.Component {
+	return component.BuildOverflowMenu(component.OverflowMenu{Groups: groups})
 }
 
 func row(children ...component.Component) component.Component {
@@ -249,6 +274,47 @@ func TestValidateComponentTree(t *testing.T) {
 		{name: "action row mixing link and panel buttons", tree: []component.Component{row(linkBtn("1", "https://example.com"), panelBtn(1))}, rules: multiPanelRules},
 		{name: "action row holding text", tree: []component.Component{row(text("x"))}, wantErr: "Action row"},
 
+		{name: "overflow menu in a row", tree: []component.Component{row(menu(menuLink("Docs", "https://example.com")))}},
+		{name: "overflow menu beside buttons", tree: []component.Component{row(linkBtn("Go", "https://example.com"), menu(menuLink("Docs", "https://example.com")))}},
+		{name: "overflow menu as a section accessory", tree: []component.Component{container(section(menu(menuLink("Docs", "https://example.com")), text("a")))}},
+		{name: "overflow menu at the top level", tree: []component.Component{menu(menuLink("Docs", "https://example.com"))}, wantErr: "Overflow menu"},
+		{name: "overflow menu directly in a container", tree: []component.Component{container(menu(menuLink("Docs", "https://example.com")))}, wantErr: "Overflow menu"},
+		{name: "overflow menu sharing a row with the dropdown", tree: []component.Component{row(dropdownNode(), menu(menuPanel(1)))}, rules: multiPanelRules, wantErr: "alone in its row"},
+		{name: "overflow menu without groups", tree: []component.Component{row(menuGroups())}, wantErr: "at least one group"},
+		{name: "overflow menu with an empty group", tree: []component.Component{row(menuGroups(component.OverflowMenuGroup{Components: []component.MenuActionItem{menuLink("Go", "https://example.com")}}, component.OverflowMenuGroup{}))}, wantErr: "at least one item"},
+		{name: "overflow menu group label with a null byte", tree: []component.Component{row(menuGroups(component.OverflowMenuGroup{Label: strPtr("a\x00"), Components: []component.MenuActionItem{menuLink("Go", "https://example.com")}}))}, wantErr: "null characters"},
+		{name: "overflow menu group label at 80", tree: []component.Component{row(menuGroups(component.OverflowMenuGroup{Label: strPtr(strings.Repeat("é", 80)), Components: []component.MenuActionItem{menuLink("Go", "https://example.com")}}))}},
+		{name: "overflow menu group label at 81", tree: []component.Component{row(menuGroups(component.OverflowMenuGroup{Label: strPtr(strings.Repeat("é", 81)), Components: []component.MenuActionItem{menuLink("Go", "https://example.com")}}))}, wantErr: "group labels must be 80"},
+		{name: "overflow menu of 8 items", tree: []component.Component{row(menu(menuLinks(8)...))}},
+		{name: "overflow menu of 9 items", tree: []component.Component{row(menu(menuLinks(9)...))}, wantErr: "more than 8 items"},
+		{name: "overflow menu of 9 items across groups", tree: []component.Component{section(menuGroups(component.OverflowMenuGroup{Components: menuLinks(5)}, component.OverflowMenuGroup{Components: menuLinks(4)}), text("a"))}, wantErr: "more than 8 items"},
+		{name: "two overflow menus of 8 items", tree: []component.Component{row(menu(menuLinks(8)...), menu(menuLinks(8)...))}},
+		{name: "overflow menu and items count towards the limit", tree: append(texts(36), row(menu(menuLink("1", "https://example.com"), menuLink("2", "https://example.com"))))},
+		{name: "overflow menu and items one over the limit", tree: append(texts(37), row(menu(menuLink("1", "https://example.com"), menuLink("2", "https://example.com")))), wantErr: "Too many components"},
+		{name: "menu item text excluded from the text total", tree: []component.Component{text(strings.Repeat("a", 4000)), row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr("About")}))}},
+		{name: "link item label at 80", tree: []component.Component{row(menu(menuLink(strings.Repeat("é", 80), "https://example.com")))}},
+		{name: "link item label at 81", tree: []component.Component{row(menu(menuLink(strings.Repeat("é", 81), "https://example.com")))}, wantErr: "Link item: the label must be 80"},
+		{name: "link item description at 100", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr(strings.Repeat("é", 100))}))}},
+		{name: "link item description at 101", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr(strings.Repeat("é", 101))}))}, wantErr: "the description must be 100"},
+		{name: "link item with a blank label", tree: []component.Component{row(menu(menuLink("  ", "https://example.com")))}, wantErr: "Link item: the label cannot be blank"},
+		{name: "link item label with a null byte", tree: []component.Component{row(menu(menuLink("G\x00o", "https://example.com")))}, wantErr: "null characters"},
+		{name: "link item with a bad url", tree: []component.Component{row(menu(menuLink("Go", "ftp://example.com")))}, wantErr: "Link item: the URL"},
+		{name: "link item with an emoji", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Emoji: &emoji.Emoji{Name: "x"}}))}, wantErr: "emoji"},
+		{name: "link item description with a null byte", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr("a\x00")}))}, wantErr: "description"},
+		{name: "link style item without a url", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleLink}))}, wantErr: "Link item"},
+		{name: "url on a default style item", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleDefault, Url: strPtr("https://example.com")}))}, wantErr: "Link item"},
+		{name: "item with a url and a custom id", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), CustomId: "panel:1"}))}, rules: multiPanelRules, wantErr: "both a link item and a panel item"},
+		{name: "item with an arbitrary custom id", tree: []component.Component{row(menu(component.MenuActionItem{Label: "Go", CustomId: "close"}))}, rules: multiPanelRules, wantErr: "Menu item"},
+		{name: "panel item in a multi-panel", tree: []component.Component{row(menu(menuPanel(1), menuPanel(2)))}, rules: multiPanelRules},
+		{name: "panel item outside a multi-panel", tree: []component.Component{row(menu(menuPanel(1)))}, wantErr: "Panel item"},
+		{name: "panel item of an unknown panel", tree: []component.Component{row(menu(menuPanel(99)))}, rules: multiPanelRules, wantErr: "not part of this multi-panel"},
+		{name: "panel placed as a button and as an item", tree: []component.Component{row(panelBtn(1), menu(menuPanel(1)))}, rules: multiPanelRules, wantErr: "more than once"},
+		{name: "panel placed twice as items", tree: []component.Component{row(menuGroups(component.OverflowMenuGroup{Components: []component.MenuActionItem{menuPanel(1)}}, component.OverflowMenuGroup{Components: []component.MenuActionItem{menuPanel(1)}}))}, rules: multiPanelRules, wantErr: "more than once"},
+		{name: "own panel item in a panel message", tree: []component.Component{row(menu(menuLink("Docs", "https://example.com"), menuOwnPanel()))}, rules: panelMessageRules},
+		{name: "own panel placed as a button and as an item", tree: []component.Component{row(ownPanelBtn(), menu(menuOwnPanel()))}, rules: panelMessageRules, wantErr: "only be placed once"},
+		{name: "own panel item outside a panel message", tree: []component.Component{row(menu(menuOwnPanel()))}, rules: multiPanelRules, wantErr: "Menu item"},
+		{name: "bare menu item", tree: []component.Component{component.BuildMenuActionItem(menuLink("Go", "https://example.com"))}, wantErr: "not allowed"},
+
 		{name: "text input", tree: []component.Component{component.Component{Type: component.ComponentInputText, ComponentData: component.InputText{}}}, wantErr: "not allowed"},
 		{name: "label", tree: []component.Component{component.BuildLabel(component.Label{Label: "x"})}, wantErr: "not allowed"},
 		{name: "user select in a row", tree: []component.Component{row(component.Component{Type: component.ComponentUserSelect, ComponentData: component.UserSelect{}})}, rules: multiPanelRules, wantErr: "Action row"},
@@ -291,6 +357,16 @@ func TestValidateComponentTree_Result(t *testing.T) {
 	require.True(t, result.ownPlaced)
 	require.Empty(t, result.placed)
 	require.Equal(t, 3, result.count)
+
+	result, err = validateComponentTree([]component.Component{row(panelBtn(1), menu(menuPanel(2), menuLink("Go", "https://example.com")))}, multiPanelRules)
+	require.NoError(t, err)
+	require.Equal(t, map[int]bool{1: true, 2: true}, result.placed)
+	require.Equal(t, 5, result.count)
+
+	result, err = validateComponentTree([]component.Component{section(menu(menuOwnPanel()), text("a"))}, panelMessageRules)
+	require.NoError(t, err)
+	require.True(t, result.ownPlaced)
+	require.Equal(t, 4, result.count)
 }
 
 func TestParsePanelPlacement(t *testing.T) {
@@ -400,6 +476,32 @@ func TestNormaliseComponentTree(t *testing.T) {
 			want: component.BuildButton(component.Button{Label: "Go", Url: strPtr("https://example.com"), Style: component.ButtonStyleLink}),
 		},
 		{
+			name: "overflow menu drops its id and blank group labels",
+			in: component.BuildOverflowMenu(component.OverflowMenu{Id: intPtr(5), Groups: []component.OverflowMenuGroup{
+				{Label: strPtr(" \t"), Components: []component.MenuActionItem{menuPanel(1)}},
+				{Label: strPtr("Help"), Components: []component.MenuActionItem{menuPanel(2)}},
+			}}),
+			want: menuGroups(
+				component.OverflowMenuGroup{Components: []component.MenuActionItem{menuPanel(1)}},
+				component.OverflowMenuGroup{Label: strPtr("Help"), Components: []component.MenuActionItem{menuPanel(2)}},
+			),
+		},
+		{
+			name: "link item keeps label, url and description only",
+			in:   menu(component.MenuActionItem{Id: intPtr(3), Label: "Docs", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr("About"), CustomId: "x", Emoji: &emoji.Emoji{Name: "x"}, Disabled: true}),
+			want: menu(component.MenuActionItem{Label: "Docs", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr("About")}),
+		},
+		{
+			name: "link item drops a blank description",
+			in:   menu(component.MenuActionItem{Label: "Docs", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr("  ")}),
+			want: menu(menuLink("Docs", "https://example.com")),
+		},
+		{
+			name: "panel item keeps its custom id with the default style",
+			in:   menu(component.MenuActionItem{Label: "x", Style: component.MenuActionItemStyleDanger, CustomId: "panel:3", Description: strPtr("x"), Emoji: &emoji.Emoji{Name: "x"}, Disabled: true}),
+			want: menu(menuPanel(3)),
+		},
+		{
 			name: "nested nodes are normalised",
 			in: container(
 				section(component.BuildThumbnail(component.Thumbnail{Media: junkMedia}), text("hi")),
@@ -441,6 +543,24 @@ func TestNormaliseComponentTree(t *testing.T) {
 		require.NotContains(t, *stored, "SECRET")
 		require.NotContains(t, *stored, "https://proxy")
 		require.NotContains(t, *stored, "image/png")
+	})
+
+	t.Run("stored overflow menu json", func(t *testing.T) {
+		in := []component.Component{section(component.BuildOverflowMenu(component.OverflowMenu{Id: intPtr(9), Groups: []component.OverflowMenuGroup{
+			{Label: strPtr(" "), Components: []component.MenuActionItem{{Label: "SECRET", Style: component.MenuActionItemStyleDanger, CustomId: "panel:0", Emoji: &emoji.Emoji{Name: "x"}}}},
+			{Label: strPtr("More"), Components: []component.MenuActionItem{{Label: "Docs", Style: component.MenuActionItemStyleLink, Url: strPtr("https://example.com"), Description: strPtr(" ")}}},
+		}}), text("a"))}
+
+		stored, err := marshalComponents(normaliseComponentTree(in))
+		require.NoError(t, err)
+		require.JSONEq(t, `[{"type":9,"components":[{"type":10,"content":"a"}],"accessory":{"type":25,"groups":[
+			{"components":[{"type":26,"style":1,"label":"","custom_id":"panel:0"}]},
+			{"label":"More","components":[{"type":26,"style":3,"label":"Docs","url":"https://example.com"}]}
+		]}}]`, *stored)
+
+		roundTripped, err := unmarshalComponents(stored)
+		require.NoError(t, err)
+		require.Equal(t, normaliseComponentTree(in), roundTripped)
 	})
 }
 

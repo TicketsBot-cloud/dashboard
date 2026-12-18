@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/TicketsBot-cloud/gdl/objects/guild/emoji"
 	"github.com/TicketsBot-cloud/gdl/objects/interaction/component"
 	"github.com/ticketsbot-cloud/dashboard/backend/app/http/validation"
 	"github.com/ticketsbot-cloud/dashboard/backend/utils/types"
@@ -18,13 +19,15 @@ const (
 	maxMessageComponents = 40
 
 	// Not in Discord's docs: observed to count only text display content (section text included).
-	maxTreeTextLength         = 4000
-	maxComponentUrlLength     = 512
-	maxMediaDescriptionLength = 1024
-	maxButtonLabelLength      = 80
-	maxActionRowChildren      = 5
-	maxSectionTextDisplays    = 3
-	maxGalleryItems           = 10
+	maxTreeTextLength            = 4000
+	maxComponentUrlLength        = 512
+	maxMediaDescriptionLength    = 1024
+	maxButtonLabelLength         = 80
+	maxMenuItemDescriptionLength = 100
+	maxActionRowChildren         = 5
+	maxMenuItems                 = 8
+	maxSectionTextDisplays       = 3
+	maxGalleryItems              = 10
 
 	// Marks a panel placed in a multi-panel tree; replaced by the real panel button before sending.
 	panelPlacementPrefix = "panel:"
@@ -143,6 +146,8 @@ func (v *treeValidator) node(c component.Component, inContainer bool) error {
 		return validation.NewInvalidInputError("File: not supported")
 	case component.Button, component.SelectMenu:
 		return validation.NewInvalidInputError("Buttons and dropdowns must be placed inside an action row")
+	case component.OverflowMenu:
+		return validation.NewInvalidInputError("Overflow menu: can only be placed in an action row or as a section's accessory")
 	default:
 		return validation.NewInvalidInputError("This message contains a component type that is not allowed")
 	}
@@ -177,10 +182,12 @@ func (v *treeValidator) section(s component.Section) error {
 		return v.thumbnail(accessory)
 	case component.Button:
 		return v.button(accessory)
+	case component.OverflowMenu:
+		return v.overflowMenu(accessory)
 	case nil:
-		return validation.NewInvalidInputError("Section: needs a thumbnail or button accessory")
+		return validation.NewInvalidInputError("Section: needs a thumbnail, button or overflow menu accessory")
 	default:
-		return validation.NewInvalidInputError("Section: the accessory must be a thumbnail or a button")
+		return validation.NewInvalidInputError("Section: the accessory must be a thumbnail, a button or an overflow menu")
 	}
 }
 
@@ -250,8 +257,12 @@ func (v *treeValidator) actionRow(row component.ActionRow) error {
 			if err := v.dropdown(d); err != nil {
 				return err
 			}
+		case component.OverflowMenu:
+			if err := v.overflowMenu(d); err != nil {
+				return err
+			}
 		default:
-			return validation.NewInvalidInputError("Action row: can only contain link buttons, panel buttons or the panel dropdown")
+			return validation.NewInvalidInputError("Action row: can only contain link buttons, panel buttons, overflow menus or the panel dropdown")
 		}
 	}
 
@@ -267,30 +278,40 @@ func (v *treeValidator) button(b component.Button) error {
 		return v.linkButton(b)
 	}
 
-	if b.CustomId == ownPanelCustomId && v.rules.ownPanel {
+	if !v.isPanelMarker(b.CustomId) {
+		return validation.NewInvalidInputError("Button: must be a link button or a panel button")
+	}
+
+	return v.placePanel("Panel button", b.CustomId)
+}
+
+func (v *treeValidator) isPanelMarker(customId string) bool {
+	_, ok := parsePanelPlacement(customId)
+	return ok || (v.rules.ownPanel && customId == ownPanelCustomId)
+}
+
+func (v *treeValidator) placePanel(kind, customId string) error {
+	if customId == ownPanelCustomId {
 		if v.ownPlaced {
-			return validation.NewInvalidInputError("Panel button: can only be placed once")
+			return validation.NewInvalidInputErrorf("%s: can only be placed once", kind)
 		}
 
 		v.ownPlaced = true
 		return nil
 	}
 
-	panelId, ok := parsePanelPlacement(b.CustomId)
-	if !ok {
-		return validation.NewInvalidInputError("Button: must be a link button or a panel button")
-	}
+	panelId, _ := parsePanelPlacement(customId)
 
 	if v.rules.validPanelIds == nil {
-		return validation.NewInvalidInputError("Panel button: can only be placed in a multi-panel")
+		return validation.NewInvalidInputErrorf("%s: can only be placed in a multi-panel", kind)
 	}
 
 	if !v.rules.validPanelIds[panelId] {
-		return validation.NewInvalidInputErrorf("Panel button: panel %d is not part of this multi-panel", panelId)
+		return validation.NewInvalidInputErrorf("%s: panel %d is not part of this multi-panel", kind, panelId)
 	}
 
 	if v.placed[panelId] {
-		return validation.NewInvalidInputErrorf("Panel button: panel %d is placed more than once", panelId)
+		return validation.NewInvalidInputErrorf("%s: panel %d is placed more than once", kind, panelId)
 	}
 
 	v.placed[panelId] = true
@@ -306,25 +327,106 @@ func (v *treeValidator) linkButton(b component.Button) error {
 		return validation.NewInvalidInputError("Link button: cannot have a SKU")
 	}
 
-	if b.Emoji != nil {
-		return validation.NewInvalidInputError("Link button: cannot have an emoji")
+	return checkLink("Link button", b.Emoji, *b.Url, b.Label)
+}
+
+func checkLink(kind string, e *emoji.Emoji, rawUrl, label string) error {
+	if e != nil {
+		return validation.NewInvalidInputErrorf("%s: cannot have an emoji", kind)
 	}
 
-	if err := checkUrl("Link button", *b.Url); err != nil {
+	if err := checkUrl(kind, rawUrl); err != nil {
 		return err
 	}
 
-	label := strings.TrimSpace(b.Label)
-	if label == "" {
-		return validation.NewInvalidInputError("Link button: the label cannot be blank")
+	if strings.TrimSpace(label) == "" {
+		return validation.NewInvalidInputErrorf("%s: the label cannot be blank", kind)
 	}
 
-	if utf8.RuneCountInString(b.Label) > maxButtonLabelLength {
-		return validation.NewInvalidInputErrorf("Link button: the label must be %d characters or fewer", maxButtonLabelLength)
+	if utf8.RuneCountInString(label) > maxButtonLabelLength {
+		return validation.NewInvalidInputErrorf("%s: the label must be %d characters or fewer", kind, maxButtonLabelLength)
 	}
 
-	if strings.ContainsRune(b.Label, 0) {
-		return validation.NewInvalidInputError("Link button: the label cannot contain null characters")
+	if strings.ContainsRune(label, 0) {
+		return validation.NewInvalidInputErrorf("%s: the label cannot contain null characters", kind)
+	}
+
+	return nil
+}
+
+func (v *treeValidator) overflowMenu(m component.OverflowMenu) error {
+	if len(m.Groups) == 0 {
+		return validation.NewInvalidInputError("Overflow menu: needs at least one group")
+	}
+
+	items := 0
+	for _, group := range m.Groups {
+		if len(group.Components) == 0 {
+			return validation.NewInvalidInputError("Overflow menu: every group needs at least one item")
+		}
+
+		items += len(group.Components)
+		if items > maxMenuItems {
+			return validation.NewInvalidInputErrorf("Overflow menu: cannot contain more than %d items", maxMenuItems)
+		}
+
+		if group.Label != nil {
+			if utf8.RuneCountInString(*group.Label) > maxButtonLabelLength {
+				return validation.NewInvalidInputErrorf("Overflow menu: group labels must be %d characters or fewer", maxButtonLabelLength)
+			}
+
+			if strings.ContainsRune(*group.Label, 0) {
+				return validation.NewInvalidInputError("Overflow menu: group labels cannot contain null characters")
+			}
+		}
+
+		if err := v.add(len(group.Components)); err != nil {
+			return err
+		}
+
+		for _, item := range group.Components {
+			if err := v.menuItem(item); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func (v *treeValidator) menuItem(item component.MenuActionItem) error {
+	if item.Url != nil && item.CustomId != "" {
+		return validation.NewInvalidInputError("Menu item: cannot be both a link item and a panel item")
+	}
+
+	if item.Url != nil || item.Style == component.MenuActionItemStyleLink {
+		return linkItem(item)
+	}
+
+	if !v.isPanelMarker(item.CustomId) {
+		return validation.NewInvalidInputError("Menu item: must be a link item or a panel item")
+	}
+
+	return v.placePanel("Panel item", item.CustomId)
+}
+
+func linkItem(item component.MenuActionItem) error {
+	if item.Style != component.MenuActionItemStyleLink || item.Url == nil {
+		return validation.NewInvalidInputError("Link item: needs the link style and a URL")
+	}
+
+	if err := checkLink("Link item", item.Emoji, *item.Url, item.Label); err != nil {
+		return err
+	}
+
+	if item.Description != nil {
+		if utf8.RuneCountInString(*item.Description) > maxMenuItemDescriptionLength {
+			return validation.NewInvalidInputErrorf("Link item: the description must be %d characters or fewer", maxMenuItemDescriptionLength)
+		}
+
+		if strings.ContainsRune(*item.Description, 0) {
+			return validation.NewInvalidInputError("Link item: the description cannot contain null characters")
+		}
 	}
 
 	return nil
@@ -476,6 +578,8 @@ func normaliseComponent(c component.Component) component.Component {
 		c.ComponentData = component.SelectMenu{CustomId: panelDropdownCustomId}
 	case component.Button:
 		c.ComponentData = normaliseButton(d)
+	case component.OverflowMenu:
+		c.ComponentData = normaliseOverflowMenu(d)
 	}
 
 	return c
@@ -487,6 +591,36 @@ func normaliseButton(b component.Button) component.Button {
 	}
 
 	return component.Button{Style: panelButtonStyleOrDefault(b.Style), CustomId: b.CustomId}
+}
+
+func normaliseOverflowMenu(m component.OverflowMenu) component.OverflowMenu {
+	groups := make([]component.OverflowMenuGroup, len(m.Groups))
+	for i, group := range m.Groups {
+		items := make([]component.MenuActionItem, len(group.Components))
+		for j, item := range group.Components {
+			items[j] = normaliseMenuItem(item)
+		}
+
+		groups[i] = component.OverflowMenuGroup{Label: nilIfBlank(group.Label), Components: items}
+	}
+
+	return component.OverflowMenu{Groups: groups}
+}
+
+func normaliseMenuItem(item component.MenuActionItem) component.MenuActionItem {
+	if item.Url != nil {
+		return component.MenuActionItem{Label: item.Label, Style: component.MenuActionItemStyleLink, Url: item.Url, Description: nilIfBlank(item.Description)}
+	}
+
+	return component.MenuActionItem{Style: component.MenuActionItemStyleDefault, CustomId: item.CustomId}
+}
+
+func nilIfBlank(s *string) *string {
+	if s == nil || strings.TrimSpace(*s) == "" {
+		return nil
+	}
+
+	return s
 }
 
 func panelButtonStyleOrDefault(style component.ButtonStyle) component.ButtonStyle {

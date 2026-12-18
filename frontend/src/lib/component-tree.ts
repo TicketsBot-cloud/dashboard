@@ -16,11 +16,20 @@ const DiscordComponentType = {
   MediaGallery: 12,
   Separator: 14,
   Container: 17,
+  OverflowMenu: 25,
+  MenuActionItem: 26,
 } as const;
 
 const ButtonStyle = {
   Primary: 1,
+  Danger: 4,
   Link: 5,
+} as const;
+
+const MenuItemStyle = {
+  Default: 1,
+  Danger: 2,
+  Link: 3,
 } as const;
 
 // The backend resolves these placeholder custom IDs into the real panel buttons and dropdown.
@@ -37,6 +46,8 @@ export const MAX_BUTTON_LABEL_LENGTH = 80;
 export const MAX_SECTION_TEXTS = 3;
 export const MAX_GALLERY_ITEMS = 10;
 export const MAX_ROW_BUTTONS = 5;
+export const MAX_MENU_ITEMS = 8;
+export const MAX_MENU_DESCRIPTION_LENGTH = 100;
 
 export const PANEL_MESSAGE_RESERVED = 2;
 
@@ -60,10 +71,26 @@ export interface V2TextChild {
   content: string;
 }
 
+export type V2MenuItem =
+  | { id: string; kind?: "link"; label: string; url: string; description?: string }
+  | { id: string; kind: "panel"; panel_id: number };
+
+export interface V2MenuGroup {
+  id: string;
+  label?: string;
+  items: V2MenuItem[];
+}
+
+export interface V2OverflowMenu {
+  kind: "overflow_menu";
+  groups: V2MenuGroup[];
+}
+
 export type V2Accessory =
   | { kind: "thumbnail"; url: string; description?: string; spoiler?: boolean }
   | { kind: "link_button"; label: string; url: string }
-  | { kind: "panel_button"; panel_id: number };
+  | { kind: "panel_button"; panel_id: number }
+  | V2OverflowMenu;
 
 export interface V2Container extends V2Base {
   type: "container";
@@ -103,7 +130,8 @@ export interface V2Separator extends V2Base {
 
 export type V2ButtonRowButton =
   | { id: string; kind?: "link"; label: string; url: string }
-  | { id: string; kind: "panel"; panel_id: number };
+  | { id: string; kind: "panel"; panel_id: number }
+  | ({ id: string } & V2OverflowMenu);
 
 export interface V2ButtonRow extends V2Base {
   type: "button_row";
@@ -146,6 +174,14 @@ export function createEmptyBlock(type: V2ComponentType): V2Component {
   }
 }
 
+export function createMenuGroup(): V2MenuGroup {
+  return { id: newId(), items: [{ id: newId(), label: "", url: "" }] };
+}
+
+export function createOverflowMenu(): V2OverflowMenu {
+  return { kind: "overflow_menu", groups: [createMenuGroup()] };
+}
+
 export function blockLabel(type: V2ComponentType): string {
   switch (type) {
     case "container":
@@ -174,8 +210,10 @@ function hexToColourInt(hex: string): number | undefined {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ApiComponent = Record<string, any>;
 
+type PreviewPanel = Panel & { description?: string };
+
 interface PreviewResolver {
-  lookup: Panel[];
+  lookup: PreviewPanel[];
   selectOptions: Panel[];
   selectPlaceholder?: string;
 }
@@ -203,6 +241,25 @@ function resolvePanelButton(panelId: number, panels: Panel[]): ApiComponent | nu
   };
 }
 
+function resolvePanelMenuItem(panelId: number, panels: PreviewPanel[]): ApiComponent | null {
+  const p = panels.find((panel) => panel.panel_id === panelId);
+  if (!p) return null;
+
+  const emoji = buildEmoji(p);
+  return {
+    type: DiscordComponentType.MenuActionItem,
+    style:
+      parseInt(p.button_style) === ButtonStyle.Danger
+        ? MenuItemStyle.Danger
+        : MenuItemStyle.Default,
+    label: [...(p.button_label || p.name || p.title)].slice(0, MAX_BUTTON_LABEL_LENGTH).join(""),
+    custom_id: "preview",
+    ...(emoji ? { emoji } : {}),
+    ...(p.description ? { description: p.description } : {}),
+    ...(p.disabled ? { disabled: true } : {}),
+  };
+}
+
 function buildSelectOption(p: Panel) {
   const emoji = buildEmoji(p);
   return {
@@ -224,11 +281,77 @@ function linkButtonWire(label: string, url: string): ApiComponent {
   return { type: DiscordComponentType.Button, style: ButtonStyle.Link, label, url };
 }
 
-function parsePanelCustomId(c: ApiComponent): number | null {
-  if (c?.type !== DiscordComponentType.Button || c.url !== undefined) return null;
+function menuItemWire(item: V2MenuItem, resolve?: PreviewResolver): ApiComponent | null {
+  if (item.kind !== "panel") {
+    return {
+      type: DiscordComponentType.MenuActionItem,
+      style: MenuItemStyle.Link,
+      label: item.label,
+      url: item.url,
+      ...(notBlank(item.description) ? { description: item.description } : {}),
+    };
+  }
+  if (resolve) return resolvePanelMenuItem(item.panel_id, resolve.lookup);
+  return {
+    type: DiscordComponentType.MenuActionItem,
+    style: MenuItemStyle.Default,
+    label: "",
+    custom_id: `${PANEL_CUSTOM_ID_PREFIX}${item.panel_id}`,
+  };
+}
+
+function overflowMenuWire(menu: V2OverflowMenu, resolve?: PreviewResolver): ApiComponent | null {
+  const groups = menu.groups.flatMap((group) => {
+    const components = group.items
+      .map((item) => menuItemWire(item, resolve))
+      .filter((c): c is ApiComponent => c !== null);
+    if (components.length === 0) return [];
+    return [{ ...(notBlank(group.label) ? { label: group.label } : {}), components }];
+  });
+  return groups.length > 0 ? { type: DiscordComponentType.OverflowMenu, groups } : null;
+}
+
+function parsePanelCustomId(
+  c: ApiComponent,
+  type: number = DiscordComponentType.Button,
+): number | null {
+  if (c?.type !== type || c.url !== undefined) return null;
   if (typeof c.custom_id !== "string") return null;
   const match = /^panel:(\d+)$/.exec(c.custom_id);
   return match ? Number(match[1]) : null;
+}
+
+function parseMenuItem(c: ApiComponent): V2MenuItem | null {
+  const panelId = parsePanelCustomId(c, DiscordComponentType.MenuActionItem);
+  if (panelId !== null) return { id: newId(), kind: "panel", panel_id: panelId };
+  if (
+    c?.type !== DiscordComponentType.MenuActionItem ||
+    c.style !== MenuItemStyle.Link ||
+    typeof c.url !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: newId(),
+    label: typeof c.label === "string" ? c.label : "",
+    url: c.url,
+    ...(typeof c.description === "string" ? { description: c.description } : {}),
+  };
+}
+
+function parseOverflowMenu(c: ApiComponent): V2OverflowMenu | null {
+  if (c?.type !== DiscordComponentType.OverflowMenu || !Array.isArray(c.groups)) return null;
+  const groups: V2MenuGroup[] = [];
+  for (const group of c.groups) {
+    const items = (Array.isArray(group?.components) ? group.components : []).map(parseMenuItem);
+    if (items.includes(null)) return null;
+    groups.push({
+      id: newId(),
+      label: typeof group?.label === "string" ? group.label : undefined,
+      items: items as V2MenuItem[],
+    });
+  }
+  return { kind: "overflow_menu", groups };
 }
 
 function buildComponent(block: V2Component, resolve?: PreviewResolver): ApiComponent | null {
@@ -271,6 +394,9 @@ function buildComponent(block: V2Component, resolve?: PreviewResolver): ApiCompo
           const resolved = resolvePanelButton(accessory.panel_id, resolve.lookup);
           if (resolved) section.accessory = resolved;
         }
+      } else if (accessory?.kind === "overflow_menu") {
+        const menu = overflowMenuWire(accessory, resolve);
+        if (menu) section.accessory = menu;
       }
       return section;
     }
@@ -293,6 +419,10 @@ function buildComponent(block: V2Component, resolve?: PreviewResolver): ApiCompo
       };
     case "button_row": {
       const buttons = block.buttons.flatMap((b): ApiComponent[] => {
+        if (b.kind === "overflow_menu") {
+          const menu = overflowMenuWire(b, resolve);
+          return menu ? [menu] : [];
+        }
         if (b.kind !== "panel") return [linkButtonWire(b.label, b.url)];
         if (!resolve) return [panelButtonWire(b.panel_id)];
         const resolved = resolvePanelButton(b.panel_id, resolve.lookup);
@@ -336,7 +466,7 @@ export function toApiComponents(tree: V2Component[]): APIMessageTopLevelComponen
 
 export function toPreviewComponents(
   tree: V2Component[],
-  panels: Panel[],
+  panels: PreviewPanel[],
   selectPlaceholder?: string,
 ): APIMessageTopLevelComponent[] {
   const placedIds = getPlacedPanelIds(tree);
@@ -420,6 +550,8 @@ function fromApiComponent(node: unknown): V2Component | null {
           };
         } else if (panelId !== null) {
           accessory = { kind: "panel_button", panel_id: panelId };
+        } else {
+          accessory = parseOverflowMenu(accessoryRaw) ?? undefined;
         }
       }
 
@@ -467,21 +599,18 @@ function fromApiComponent(node: unknown): V2Component | null {
         c?.style === ButtonStyle.Link &&
         typeof c?.url === "string";
 
-      const allRepresentable =
-        children.length > 0 &&
-        children.every((c: ApiComponent) => isLinkButton(c) || parsePanelCustomId(c) !== null);
-      if (!allRepresentable) return null;
+      const buttons = children.map((c: ApiComponent): V2ButtonRowButton | null => {
+        const panelId = parsePanelCustomId(c);
+        if (panelId !== null) return { id: newId(), kind: "panel", panel_id: panelId };
+        if (isLinkButton(c)) {
+          return { id: newId(), label: typeof c.label === "string" ? c.label : "", url: c.url };
+        }
+        const menu = parseOverflowMenu(c);
+        return menu && { id: newId(), ...menu };
+      });
+      if (buttons.length === 0 || buttons.includes(null)) return null;
 
-      return {
-        id: newId(),
-        type: "button_row",
-        buttons: children.map((c: ApiComponent): V2ButtonRowButton => {
-          const panelId = parsePanelCustomId(c);
-          return panelId !== null
-            ? { id: newId(), kind: "panel", panel_id: panelId }
-            : { id: newId(), label: typeof c.label === "string" ? c.label : "", url: c.url };
-        }),
-      };
+      return { id: newId(), type: "button_row", buttons: buttons as V2ButtonRowButton[] };
     }
     default:
       return null;
@@ -656,6 +785,12 @@ export function applyClassicConversion(
   return { converted: true, folded: result.folded };
 }
 
+export const countMenuItems = (groups: V2MenuGroup[]): number =>
+  groups.reduce((sum, group) => sum + group.items.length, 0);
+
+const countChild = (child: V2ButtonRowButton | V2Accessory): number =>
+  child.kind === "overflow_menu" ? 1 + countMenuItems(child.groups) : 1;
+
 export function countBlocks(tree: V2Component[]): number {
   let count = 0;
   for (const block of tree) {
@@ -664,9 +799,9 @@ export function countBlocks(tree: V2Component[]): number {
       count += countBlocks(block.components);
     } else if (block.type === "section") {
       count += block.components.length;
-      if (block.accessory) count++;
+      if (block.accessory) count += countChild(block.accessory);
     } else if (block.type === "button_row") {
-      count += block.buttons.length;
+      for (const button of block.buttons) count += countChild(button);
     } else if (block.type === "panel_select") {
       count += 1;
     }
@@ -707,19 +842,27 @@ export function multiPanelReserved(opts: {
   return Math.ceil(unplaced / MAX_ROW_BUTTONS) + unplaced;
 }
 
-export function getPlacedPanelIds(tree: V2Component[]): Set<number> {
+export function getPlacedPanelIds(tree: V2Component[], menuItemsOnly = false): Set<number> {
   const ids = new Set<number>();
+
+  const addChild = (child: V2ButtonRowButton | V2Accessory | V2MenuItem) => {
+    if (child.kind === "panel" || child.kind === "panel_button") ids.add(child.panel_id);
+    else if (child.kind === "overflow_menu") {
+      for (const group of child.groups) group.items.forEach(addChild);
+    }
+  };
+  const addPlaced = (child: V2ButtonRowButton | V2Accessory) => {
+    if (!menuItemsOnly || child.kind === "overflow_menu") addChild(child);
+  };
 
   const visit = (nodes: V2Component[]) => {
     for (const block of nodes) {
       if (block.type === "container") {
         visit(block.components);
       } else if (block.type === "section") {
-        if (block.accessory?.kind === "panel_button") ids.add(block.accessory.panel_id);
+        if (block.accessory) addPlaced(block.accessory);
       } else if (block.type === "button_row") {
-        for (const button of block.buttons) {
-          if (button.kind === "panel") ids.add(button.panel_id);
-        }
+        block.buttons.forEach(addPlaced);
       }
     }
   };
@@ -746,19 +889,41 @@ export function removePanelSelectBlock(tree: V2Component[]): V2Component[] {
     );
 }
 
+function pruneMenu<T extends V2OverflowMenu>(menu: T, validIds: Set<number>): T | null {
+  let pruned = false;
+  const groups = menu.groups.flatMap((group) => {
+    const items = group.items.filter(
+      (item) => item.kind !== "panel" || validIds.has(item.panel_id),
+    );
+    if (items.length === group.items.length) return [group];
+    pruned = true;
+    return items.length > 0 ? [{ ...group, items }] : [];
+  });
+  return pruned && groups.length === 0 ? null : { ...menu, groups };
+}
+
 export function prunePlacedPanels(tree: V2Component[], validIds: Set<number>): V2Component[] {
   const result: V2Component[] = [];
   for (const block of tree) {
     if (block.type === "container") {
       result.push({ ...block, components: prunePlacedPanels(block.components, validIds) });
     } else if (block.type === "section") {
-      const stale =
-        block.accessory?.kind === "panel_button" && !validIds.has(block.accessory.panel_id);
-      result.push(stale ? { ...block, accessory: undefined } : block);
+      const accessory = block.accessory;
+      if (accessory?.kind === "overflow_menu") {
+        result.push({ ...block, accessory: pruneMenu(accessory, validIds) ?? undefined });
+      } else {
+        const stale = accessory?.kind === "panel_button" && !validIds.has(accessory.panel_id);
+        result.push(stale ? { ...block, accessory: undefined } : block);
+      }
     } else if (block.type === "button_row") {
-      const buttons = block.buttons.filter((b) => b.kind !== "panel" || validIds.has(b.panel_id));
-      if (buttons.length > 0)
-        result.push(buttons.length === block.buttons.length ? block : { ...block, buttons });
+      const buttons = block.buttons.flatMap((b): V2ButtonRowButton[] => {
+        if (b.kind === "overflow_menu") {
+          const menu = pruneMenu(b, validIds);
+          return menu ? [menu] : [];
+        }
+        return b.kind !== "panel" || validIds.has(b.panel_id) ? [b] : [];
+      });
+      if (buttons.length > 0) result.push({ ...block, buttons });
     } else {
       result.push(block);
     }
@@ -851,18 +1016,20 @@ export function countTreeText(tree: V2Component[]): number {
 }
 
 export const BLANK_TEXT_MESSAGE = "Text cannot be blank.";
-export const LINK_LABEL_MESSAGE = "Every link button needs a label.";
-export const LINK_URL_MESSAGE = `Link button URLs must be full http:// or https:// addresses with a domain name, up to ${MAX_URL_LENGTH} characters.`;
+export const LINK_LABEL_MESSAGE = "Every link needs a label.";
+export const LINK_URL_MESSAGE = `Link URLs must be full http:// or https:// addresses with a domain name, up to ${MAX_URL_LENGTH} characters.`;
 export const MEDIA_URL_MESSAGE = `Image URLs must be full http:// or https:// addresses with a domain name, up to ${MAX_URL_LENGTH} characters.`;
 const WELCOME_MEDIA_URL_MESSAGE = `${MEDIA_URL_MESSAGE} You can also use ${AVATAR_PLACEHOLDER}.`;
 export const EMPTY_PANEL_SELECT_MESSAGE =
-  "The Panel Select block has no panels left. Remove a placed panel button or delete this block.";
+  "The Panel Select block has no panels left. Remove a placed panel or delete this block.";
 
 export const EMPTY_TREE_MESSAGE = "Add at least one block.";
 
 // Go's strings.TrimSpace, which unlike trim() strips U+0085 and keeps U+FEFF.
 const RE_NOT_GO_SPACE =
   /[^\t\n\v\f\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
+
+const notBlank = (text?: string): boolean => !!text && RE_NOT_GO_SPACE.test(text);
 
 export const blankTextError = (content: string): string | undefined =>
   RE_NOT_GO_SPACE.test(content) ? undefined : BLANK_TEXT_MESSAGE;
@@ -911,6 +1078,21 @@ export function validateComponentTree(
     if (urlError) add(urlError, blockId, true);
   };
 
+  const checkMenu = (blockId: string, menu: V2OverflowMenu) => {
+    if (menu.groups.length < 1) add("An overflow menu needs at least one group.", blockId);
+    if (countMenuItems(menu.groups) > MAX_MENU_ITEMS) {
+      add(`An overflow menu can have at most ${MAX_MENU_ITEMS} items.`, blockId);
+    }
+    for (const group of menu.groups) {
+      if (group.items.length < 1) {
+        add("Every overflow menu group needs at least one item.", blockId);
+      }
+      for (const item of group.items) {
+        if (item.kind !== "panel") checkLinkButton(blockId, item.label, item.url);
+      }
+    }
+  };
+
   const checkMediaUrl = (blockId: string, url: string) => {
     const error = mediaUrlError(url, opts.allowAvatarPlaceholder);
     if (error) add(error, blockId, true);
@@ -941,12 +1123,14 @@ export function validateComponentTree(
             if (error) add(error, block.id, true);
           }
           if (!block.accessory) {
-            add("A section needs an image or button on its side.", block.id);
+            add("A section needs an image, button or overflow menu on its side.", block.id);
           } else if (block.accessory.kind === "thumbnail") {
             checkMediaUrl(block.id, block.accessory.url);
             checkAlt(block.id, block.accessory.description);
           } else if (block.accessory.kind === "link_button") {
             checkLinkButton(block.id, block.accessory.label, block.accessory.url);
+          } else if (block.accessory.kind === "overflow_menu") {
+            checkMenu(block.id, block.accessory);
           }
           break;
         case "text_display": {
@@ -966,7 +1150,8 @@ export function validateComponentTree(
         case "button_row":
           if (block.buttons.length < 1) add("A button row needs at least one button.", block.id);
           for (const button of block.buttons) {
-            if (button.kind !== "panel") checkLinkButton(block.id, button.label, button.url);
+            if (button.kind === "overflow_menu") checkMenu(block.id, button);
+            else if (button.kind !== "panel") checkLinkButton(block.id, button.label, button.url);
           }
           break;
         case "panel_select":

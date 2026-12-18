@@ -12,6 +12,7 @@ import (
 	"github.com/TicketsBot-cloud/common/model"
 	"github.com/TicketsBot-cloud/common/premium"
 	"github.com/TicketsBot-cloud/database"
+	"github.com/TicketsBot-cloud/gdl/objects/interaction/component"
 	"github.com/TicketsBot-cloud/gdl/rest/ratelimit"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -81,6 +82,103 @@ func TestMultiPanelEntersComponentsV2(t *testing.T) {
 	}
 }
 
+func TestAddsOverflowMenus(t *testing.T) {
+	withMenu := []component.Component{text("a"), container(section(menu(menuLink("Go", "https://example.com")), text("b")))}
+	storedMenu := strPtr(`[{"type":1,"components":[{"type":25,"groups":[{"components":[{"type":26,"style":3,"label":"Go","url":"https://example.com"}]}]}]}]`)
+	storedText := strPtr(`[{"type":10,"content":"a"}]`)
+
+	t.Run("panel", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			data   panelBody
+			stored database.Panel
+			want   bool
+		}{
+			{name: "create without a menu", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: texts(1)}},
+			{name: "create with a menu in the message", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: withMenu}, want: true},
+			{name: "create with a menu in the welcome message", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: withMenu}, want: true},
+			{name: "a classic message ignores its tree", data: panelBody{MessageComponents: withMenu}},
+			{name: "update adding the first menu", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: withMenu}, stored: database.Panel{MessageComponents: storedText}, want: true},
+			{name: "update keeping a stored menu", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: withMenu}, stored: database.Panel{MessageComponents: storedMenu}},
+			{name: "update with a menu stored in the other tree", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: withMenu}, stored: database.Panel{WelcomeMessageComponents: storedMenu}},
+			{name: "a corrupt stored tree holds no menu", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: withMenu}, stored: database.Panel{MessageComponents: strPtr("{not json")}, want: true},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				require.Equal(t, tt.want, tt.data.addsOverflowMenus(tt.stored))
+			})
+		}
+	})
+
+	t.Run("multi-panel", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			data   multiPanelCreateData
+			stored database.MultiPanel
+			want   bool
+		}{
+			{name: "create without a menu", data: multiPanelCreateData{UsesComponentsV2: true, Components: texts(1)}},
+			{name: "create with a menu", data: multiPanelCreateData{UsesComponentsV2: true, Components: []component.Component{row(menu(menuPanel(1)))}}, want: true},
+			{name: "a classic message ignores its tree", data: multiPanelCreateData{Components: withMenu}},
+			{name: "update adding the first menu", data: multiPanelCreateData{UsesComponentsV2: true, Components: withMenu}, stored: database.MultiPanel{Components: storedText}, want: true},
+			{name: "update keeping a stored menu", data: multiPanelCreateData{UsesComponentsV2: true, Components: withMenu}, stored: database.MultiPanel{Components: storedMenu}},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				require.Equal(t, tt.want, tt.data.addsOverflowMenus(tt.stored))
+			})
+		}
+	})
+}
+
+func TestOverflowMenusGate(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	const userId, guildId = 42, 7
+	stubFlagGlobals(t, userId)
+	stubPremiumClient(t, &countingPremiumClient{MockLookupClient: premium.NewMockLookupClient(premium.Premium, model.EntitlementSourcePatreon)})
+	flagOn := offlineFlags(t, `{"202611_OVERFLOW_MENUS": {"defaultValue": false, "rules": [{"condition": {"guild_id": "7", "premium_tier": {"$gte": 0}}, "force": true}]}}`)
+	flagOff := offlineFlags(t, `{"202611_OVERFLOW_MENUS": {"defaultValue": false}}`)
+
+	tests := []struct {
+		name         string
+		adds, flagOn bool
+		wantBlocked  bool
+	}{
+		{name: "no new menus with the flag off"},
+		{name: "new menus with the flag on", adds: true, flagOn: true},
+		{name: "new menus with the flag off", adds: true, wantBlocked: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			utils.FeatureFlags = flagOff
+			if tt.flagOn {
+				utils.FeatureFlags = flagOn
+			}
+
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+
+			_, ok := componentsV2Gate(c, userId, guildId, &botcontext.BotContext{}, false, tt.adds, true, nil, nil, "Failed to save")
+			require.Equal(t, !tt.wantBlocked, ok)
+
+			if !tt.wantBlocked {
+				require.False(t, c.Writer.Written())
+				return
+			}
+
+			require.Equal(t, http.StatusForbidden, w.Code)
+
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.Equal(t, overflowMenusUnavailableMessage, body["error"])
+		})
+	}
+}
+
 func stubPremiumClient(t *testing.T, client premium.IPremiumLookupClient) {
 	t.Helper()
 
@@ -144,16 +242,17 @@ func TestHasPaidPremium(t *testing.T) {
 	}
 }
 
-func TestComponentsV2BuilderEnabled(t *testing.T) {
-	const userId = 42
+func TestBuilderFlagEnabled(t *testing.T) {
+	const userId, key = 42, "202608_COMPONENTS_V2_BUILDER"
 	stubFlagGlobals(t, userId)
 	utils.FeatureFlags = offlineFlags(t, `{"202608_COMPONENTS_V2_BUILDER": {"defaultValue": false, "rules": [{"condition": {"guild_id": "7", "premium_tier": {"$gte": 0}}, "force": true}]}}`)
 
 	ctx := context.Background()
-	require.True(t, componentsV2BuilderEnabled(ctx, userId, 7, premium.Premium))
-	require.True(t, componentsV2BuilderEnabled(ctx, userId, 7, premium.Whitelabel))
-	require.False(t, componentsV2BuilderEnabled(ctx, userId, 7, premium.None))
-	require.False(t, componentsV2BuilderEnabled(ctx, userId, 8, premium.Premium))
+	require.True(t, builderFlagEnabled(ctx, key, userId, 7, premium.Premium))
+	require.True(t, builderFlagEnabled(ctx, key, userId, 7, premium.Whitelabel))
+	require.False(t, builderFlagEnabled(ctx, key, userId, 7, premium.None))
+	require.False(t, builderFlagEnabled(ctx, key, userId, 8, premium.Premium))
+	require.False(t, builderFlagEnabled(ctx, "202611_OVERFLOW_MENUS", userId, 7, premium.Premium))
 }
 
 func TestComponentsV2Gate(t *testing.T) {
@@ -211,7 +310,7 @@ func TestComponentsV2Gate(t *testing.T) {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 
-			hasPaid, ok := componentsV2Gate(c, userId, guildId, &botcontext.BotContext{}, tt.data.entersComponentsV2(tt.stored), tt.data.usesComponentsV2(), tt.votingTier, tt.paidTier, "Failed to save")
+			hasPaid, ok := componentsV2Gate(c, userId, guildId, &botcontext.BotContext{}, tt.data.entersComponentsV2(tt.stored), false, tt.data.usesComponentsV2(), tt.votingTier, tt.paidTier, "Failed to save")
 			require.Equal(t, tt.wantLookups, client.lookups)
 
 			if tt.wantStatus == 0 {

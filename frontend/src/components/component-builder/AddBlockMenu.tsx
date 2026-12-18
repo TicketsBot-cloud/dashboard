@@ -119,7 +119,7 @@ const AddBlockMenu: FC<AddBlockMenuProps> = ({
     if (type !== "panel_select") return undefined;
     if (selectMenuModeOn === false) return "Enable dropdown mode in Ticket Settings to add this";
     if (panelSelectAlreadyPlaced) return "Only one panel select block is allowed";
-    if (availablePanels?.length === 0) return "Every panel is already placed as a button";
+    if (availablePanels?.length === 0) return "Every panel is already placed";
     return undefined;
   };
 

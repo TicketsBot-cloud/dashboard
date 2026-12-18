@@ -84,7 +84,7 @@ func validateMultiPanelComponents(data multiPanelCreateData) error {
 
 	unplaced := len(validPanelIds) - len(result.placed)
 	if result.dropdownUsed && unplaced == 0 {
-		return validation.NewInvalidInputError("Dropdown: every panel is already placed as a button")
+		return validation.NewInvalidInputError("Dropdown: every panel is already placed")
 	}
 
 	return checkComponentBudget(result.count, multiPanelReserved(data.SelectMenu, result.dropdownUsed, unplaced))
@@ -108,11 +108,19 @@ func (d *multiPanelCreateData) stripUnknownPlacements() {
 		known[p.PanelId] = true
 	}
 
+	isKnown := func(customId string) bool {
+		panelId, isPlacement := parsePanelPlacement(customId)
+		return !isPlacement || known[panelId]
+	}
+
 	d.Components = mapComponentTree(d.Components, func(c component.Component) (component.Component, bool) {
-		if button, ok := c.ComponentData.(component.Button); ok {
-			if panelId, isPlacement := parsePanelPlacement(button.CustomId); isPlacement && !known[panelId] {
-				return component.Component{}, false
-			}
+		switch data := c.ComponentData.(type) {
+		case component.Button:
+			return c, isKnown(data.CustomId)
+		case component.OverflowMenu:
+			return mapOverflowMenu(data, func(item component.MenuActionItem) (component.MenuActionItem, bool) {
+				return item, isKnown(item.CustomId)
+			})
 		}
 
 		return c, true
@@ -146,12 +154,7 @@ func validateDropdownLabels(panels []database.Panel, configs []panelConfiguratio
 		}
 
 		if label == "" {
-			displayName := panel.Title
-			if panel.Name != nil && *panel.Name != "" {
-				displayName = *panel.Name
-			}
-
-			return validation.NewInvalidInputErrorf("Panel '%s' must have a label when using dropdown mode. Please add a custom label or ensure the panel has a button label.", displayName)
+			return validation.NewInvalidInputErrorf("Panel '%s' must have a label when using dropdown mode. Please add a custom label or ensure the panel has a button label.", panelDisplayName(panel.Name, panel.Title))
 		}
 	}
 
@@ -188,7 +191,7 @@ func MultiPanelCreate(c *gin.Context) {
 		return
 	}
 
-	if _, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(database.MultiPanel{}), data.UsesComponentsV2, nil, nil, "Failed to verify premium status"); !ok {
+	if _, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(database.MultiPanel{}), data.addsOverflowMenus(database.MultiPanel{}), data.UsesComponentsV2, nil, nil, "Failed to verify premium status"); !ok {
 		return
 	}
 

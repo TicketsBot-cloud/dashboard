@@ -2,7 +2,6 @@ package utils
 
 import (
 	"context"
-	"net/http"
 	"slices"
 
 	"github.com/TicketsBot-cloud/common/permission"

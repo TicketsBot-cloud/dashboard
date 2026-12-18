@@ -17,7 +17,7 @@ require (
 	github.com/TicketsBot-cloud/archiverclient v0.0.0-20260912070140-b0cd1b003b87
 	github.com/TicketsBot-cloud/common v0.0.0-20261125211506-1dc1b3403cad
 	github.com/TicketsBot-cloud/database v0.0.0-20261125210836-e9dee689b8ff
-	github.com/TicketsBot-cloud/gdl v0.0.0-20261217221237-89153a3f0149
+	github.com/TicketsBot-cloud/gdl v0.0.0-20261218210438-3c1e1709bab9
 	github.com/TicketsBot-cloud/logarchiver v0.0.0-20260929182354-92f0b13a1e1f
 	github.com/TicketsBot-cloud/worker v0.0.0-20261125212225-c21c2239e196
 	github.com/apex/log v1.9.0

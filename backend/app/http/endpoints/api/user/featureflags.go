@@ -34,7 +34,6 @@ var browserFlags = []string{
 	"202608_FEATURE_AUTOMATIONS",
 	"202608_COMPONENTS_V2_BUILDER",
 	"202609_SERVER_LIST_INVITE",
-	"202611_OVERFLOW_MENUS",
 }
 
 // evalBrowserFlags evaluates the allowlisted flags against the given attributes.

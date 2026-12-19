@@ -17,7 +17,6 @@ interface ContainerEditorProps {
   availablePanels?: PickerPanel[];
   allPanels?: PickerPanel[];
   selectMenuModeOn?: boolean;
-  overflowMenusEnabled?: boolean;
   saveAttempted?: boolean;
   blockErrors?: Map<string, string[]>;
 }
@@ -34,7 +33,6 @@ const ContainerEditor: FC<ContainerEditorProps> = ({
   availablePanels,
   allPanels,
   selectMenuModeOn,
-  overflowMenusEnabled,
   saveAttempted,
   blockErrors,
 }) => {
@@ -82,7 +80,6 @@ const ContainerEditor: FC<ContainerEditorProps> = ({
         availablePanels={availablePanels}
         allPanels={allPanels}
         selectMenuModeOn={selectMenuModeOn}
-        overflowMenusEnabled={overflowMenusEnabled}
         saveAttempted={saveAttempted}
         blockErrors={blockErrors}
       />

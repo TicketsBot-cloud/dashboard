@@ -41,7 +41,6 @@ interface SectionEditorProps {
   availablePanels?: PickerPanel[];
   allPanels?: PickerPanel[];
   saveAttempted?: boolean;
-  overflowMenusEnabled?: boolean;
 }
 
 const SectionEditor: FC<SectionEditorProps> = ({
@@ -51,7 +50,6 @@ const SectionEditor: FC<SectionEditorProps> = ({
   availablePanels,
   allPanels,
   saveAttempted = false,
-  overflowMenusEnabled = false,
 }) => {
   const hintId = useId();
   const countId = useId();
@@ -171,15 +169,13 @@ const SectionEditor: FC<SectionEditorProps> = ({
               <FontAwesomeIcon icon={faTicket} /> Panel button
             </Button>
           )}
-          {overflowMenusEnabled && (
-            <Button
-              variant="dashed"
-              className="w-fit text-sm font-medium"
-              onClick={() => chooseAccessory(createOverflowMenu())}
-            >
-              <FontAwesomeIcon icon={faEllipsis} /> Overflow menu
-            </Button>
-          )}
+          <Button
+            variant="dashed"
+            className="w-fit text-sm font-medium"
+            onClick={() => chooseAccessory(createOverflowMenu())}
+          >
+            <FontAwesomeIcon icon={faEllipsis} /> Overflow menu
+          </Button>
           {availablePanels !== undefined && availablePanels.length === 0 && (
             <span id={hintId} hidden>
               Every panel is already placed

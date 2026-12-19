@@ -75,7 +75,7 @@ func MultiPanelUpdate(c *gin.Context) {
 		return
 	}
 
-	if _, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(multiPanel), data.addsOverflowMenus(multiPanel), data.UsesComponentsV2, nil, nil, "Failed to verify premium status"); !ok {
+	if _, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(multiPanel), data.UsesComponentsV2, nil, nil, "Failed to verify premium status"); !ok {
 		return
 	}
 

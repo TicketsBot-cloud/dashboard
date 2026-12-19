@@ -19,7 +19,6 @@ interface ButtonRowEditorProps {
   unplacedPanels?: PickerPanel[];
   allPanels?: PickerPanel[];
   saveAttempted?: boolean;
-  overflowMenusEnabled?: boolean;
 }
 
 const ButtonRowEditor: FC<ButtonRowEditorProps> = ({
@@ -28,7 +27,6 @@ const ButtonRowEditor: FC<ButtonRowEditorProps> = ({
   unplacedPanels,
   allPanels = [],
   saveAttempted = false,
-  overflowMenusEnabled = false,
 }) => {
   const hintId = useId();
   const { targetRef: addRef, request: focusAddButton } = useFocusAfterRemove<HTMLButtonElement>();
@@ -86,18 +84,16 @@ const ButtonRowEditor: FC<ButtonRowEditorProps> = ({
         >
           <FontAwesomeIcon icon={faPlus} /> Add button
         </Button>
-        {overflowMenusEnabled && (
-          <Button
-            variant="dashed"
-            onClick={() => addButton({ id: crypto.randomUUID(), ...createOverflowMenu() })}
-            visuallyDisabled={rowFull}
-            aria-describedby={`${hintId}-count`}
-            title={rowFull ? `Maximum of ${MAX_ROW_BUTTONS} buttons per row` : undefined}
-            className="text-sm font-medium w-fit"
-          >
-            <FontAwesomeIcon icon={faPlus} /> Add overflow menu
-          </Button>
-        )}
+        <Button
+          variant="dashed"
+          onClick={() => addButton({ id: crypto.randomUUID(), ...createOverflowMenu() })}
+          visuallyDisabled={rowFull}
+          aria-describedby={`${hintId}-count`}
+          title={rowFull ? `Maximum of ${MAX_ROW_BUTTONS} buttons per row` : undefined}
+          className="text-sm font-medium w-fit"
+        >
+          <FontAwesomeIcon icon={faPlus} /> Add overflow menu
+        </Button>
         <span id={`${hintId}-count`} className="text-xs">
           {value.buttons.length}/{MAX_ROW_BUTTONS} buttons
         </span>

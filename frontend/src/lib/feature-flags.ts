@@ -40,4 +40,3 @@ export const COMPONENTS_V2_BUILDER_FLAG = "202608_COMPONENTS_V2_BUILDER";
  * "off", "toolbar", "per_server" or "both". See useServerListInviteVariant.
  */
 export const SERVER_LIST_INVITE_FLAG = "202609_SERVER_LIST_INVITE";
-export const OVERFLOW_MENUS_FLAG = "202611_OVERFLOW_MENUS";

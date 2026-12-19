@@ -17,7 +17,6 @@ interface ComponentTreeBuilderProps {
   availablePanels?: PickerPanel[];
   allPanels?: PickerPanel[];
   selectMenuModeOn?: boolean;
-  overflowMenusEnabled?: boolean;
   saveAttempted?: boolean;
   blockErrors?: Map<string, string[]>;
 }
@@ -34,7 +33,6 @@ const ComponentTreeBuilder: FC<ComponentTreeBuilderProps> = ({
   availablePanels,
   allPanels,
   selectMenuModeOn,
-  overflowMenusEnabled,
   saveAttempted,
   blockErrors,
 }) => {
@@ -77,7 +75,6 @@ const ComponentTreeBuilder: FC<ComponentTreeBuilderProps> = ({
           availablePanels={availablePanels}
           allPanels={allPanels}
           selectMenuModeOn={selectMenuModeOn}
-          overflowMenusEnabled={overflowMenusEnabled}
           saveAttempted={saveAttempted}
           blockErrors={blockErrors}
         />

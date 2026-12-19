@@ -139,7 +139,7 @@ func CreatePanel(c *gin.Context) {
 		return
 	}
 
-	hasPaid, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(database.Panel{}), data.addsOverflowMenus(database.Panel{}), data.usesComponentsV2(), nil, &quotaTier, "Failed to verify premium status")
+	hasPaid, ok := componentsV2Gate(c, userId, guildId, botContext, data.entersComponentsV2(database.Panel{}), data.usesComponentsV2(), nil, &quotaTier, "Failed to verify premium status")
 	if !ok {
 		return
 	}

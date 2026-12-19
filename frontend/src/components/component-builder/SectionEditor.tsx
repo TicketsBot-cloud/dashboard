@@ -213,6 +213,29 @@ const SectionEditor: FC<SectionEditorProps> = ({
                   })
                 }
               />
+              <Slider
+                label="Spoiler"
+                value={thumbnailAccessory.spoiler ?? false}
+                onChange={(spoiler) =>
+                  onChange({ ...value, accessory: { ...thumbnailAccessory, spoiler } })
+                }
+              />
+              <Select
+                label="Size"
+                hideSearch
+                options={[
+                  { label: "Large Responsive", key: "0" },
+                  { label: "Large", key: "1" },
+                  { label: "Medium Responsive", key: "2" },
+                  { label: "Medium", key: "3" },
+                  { label: "Small", key: "4" },
+                ]}
+                value={String(thumbnailAccessory.size ?? 0)}
+                onChange={(size) => {
+                  if (size === null) return;
+                  onChange({ ...value, accessory: { ...thumbnailAccessory, size: Number(size) } });
+                }}
+              />
             </div>
             <Button
               variant="ghost"
@@ -228,13 +251,6 @@ const SectionEditor: FC<SectionEditorProps> = ({
               <FontAwesomeIcon icon={faTrash} aria-hidden="true" />
             </Button>
           </div>
-          <Slider
-            label="Spoiler"
-            value={thumbnailAccessory.spoiler ?? false}
-            onChange={(spoiler) =>
-              onChange({ ...value, accessory: { ...thumbnailAccessory, spoiler } })
-            }
-          />
         </div>
       )}
 

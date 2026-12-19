@@ -65,6 +65,7 @@ interface ContainerProps {
         };
         description?: string;
         spoiler?: boolean;
+        size?: number;
         style?: number;
         custom_id?: string;
         emoji?: { name: string };

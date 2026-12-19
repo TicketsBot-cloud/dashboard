@@ -92,6 +92,10 @@ func thumb(url string) component.Component {
 	return component.BuildThumbnail(component.Thumbnail{Media: component.UnfurledMediaItem{Url: url}})
 }
 
+func sizedThumb(size component.ThumbnailSize) component.Component {
+	return component.BuildThumbnail(component.Thumbnail{Media: component.UnfurledMediaItem{Url: "https://example.com/a.png"}, Size: &size})
+}
+
 func gallery(urls ...string) component.Component {
 	items := make([]component.MediaGalleryItem, len(urls))
 	for i, u := range urls {
@@ -204,6 +208,9 @@ func TestValidateComponentTree(t *testing.T) {
 		{name: "thumbnail with bad url", tree: []component.Component{section(thumb("not a url"), text("hi"))}, wantErr: "Thumbnail"},
 		{name: "thumbnail with no url", tree: []component.Component{section(thumb(""), text("hi"))}, wantErr: "Thumbnail"},
 		{name: "standalone thumbnail", tree: []component.Component{thumb("https://example.com/a.png")}, wantErr: "Thumbnail"},
+		{name: "thumbnail size large responsive", tree: []component.Component{section(sizedThumb(component.ThumbnailSizeLargeResponsive), text("hi"))}},
+		{name: "thumbnail size small", tree: []component.Component{section(sizedThumb(component.ThumbnailSizeSmall), text("hi"))}},
+		{name: "thumbnail size 5", tree: []component.Component{section(sizedThumb(5), text("hi"))}, wantErr: "size"},
 		{name: "gallery with 1 item", tree: []component.Component{gallery("https://example.com/1.png")}},
 		{name: "gallery with 10 items", tree: []component.Component{gallery(strings.Split(strings.Repeat("https://example.com/1.png,", 10), ",")[:10]...)}},
 		{name: "gallery with 11 items", tree: []component.Component{gallery(strings.Split(strings.Repeat("https://example.com/1.png,", 11), ",")[:11]...)}, wantErr: "Media gallery"},
@@ -476,6 +483,7 @@ func TestNormaliseComponentTree(t *testing.T) {
 	cleanMedia := component.UnfurledMediaItem{Url: "https://example.com/a.png"}
 	alt := strPtr("alt")
 	spoiler := true
+	size := component.ThumbnailSizeMedium
 	expanded, collapsed := true, false
 
 	tests := []struct {
@@ -484,9 +492,9 @@ func TestNormaliseComponentTree(t *testing.T) {
 		want component.Component
 	}{
 		{
-			name: "thumbnail keeps url, description and spoiler only",
-			in:   component.BuildThumbnail(component.Thumbnail{Media: junkMedia, Description: alt, Spoiler: &spoiler}),
-			want: component.BuildThumbnail(component.Thumbnail{Media: cleanMedia, Description: alt, Spoiler: &spoiler}),
+			name: "thumbnail keeps url, description, spoiler and size only",
+			in:   component.BuildThumbnail(component.Thumbnail{Media: junkMedia, Description: alt, Spoiler: &spoiler, Size: &size}),
+			want: component.BuildThumbnail(component.Thumbnail{Media: cleanMedia, Description: alt, Spoiler: &spoiler, Size: &size}),
 		},
 		{
 			name: "gallery items keep url, description and spoiler only",

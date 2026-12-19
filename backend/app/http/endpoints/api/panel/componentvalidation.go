@@ -213,6 +213,10 @@ func (v *treeValidator) thumbnail(t component.Thumbnail) error {
 		return err
 	}
 
+	if t.Size != nil && *t.Size > component.ThumbnailSizeSmall {
+		return validation.NewInvalidInputError("Thumbnail: the size must be between 0 and 4")
+	}
+
 	return checkMediaDescription("Thumbnail", t.Description)
 }
 

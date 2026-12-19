@@ -91,7 +91,7 @@ export interface V2OverflowMenu {
 }
 
 export type V2Accessory =
-  | { kind: "thumbnail"; url: string; description?: string; spoiler?: boolean }
+  | { kind: "thumbnail"; url: string; description?: string; spoiler?: boolean; size?: number }
   | { kind: "link_button"; label: string; url: string }
   | { kind: "panel_button"; panel_id: number }
   | V2OverflowMenu;
@@ -423,6 +423,7 @@ function buildComponent(block: V2Component, resolve?: PreviewResolver): ApiCompo
           media: { url: mediaUrl(accessory.url) },
           ...(accessory.description ? { description: accessory.description } : {}),
           ...(accessory.spoiler ? { spoiler: true } : {}),
+          ...(accessory.size ? { size: accessory.size } : {}),
         };
       } else if (accessory?.kind === "link_button") {
         section.accessory = linkButtonWire(accessory.label, accessory.url);
@@ -588,6 +589,7 @@ function fromApiComponent(node: unknown): V2Component | null {
             url: accessoryRaw.media.url,
             description: accessoryRaw.description ?? undefined,
             spoiler: !!accessoryRaw.spoiler,
+            size: [1, 2, 3, 4].includes(accessoryRaw.size) ? accessoryRaw.size : undefined,
           };
         } else if (
           accessoryRaw.type === DiscordComponentType.Button &&

@@ -18,6 +18,7 @@ import { pendingBlockFocus } from "@/lib/block-focus";
 import BlockShell from "./BlockShell";
 import AddBlockMenu from "./AddBlockMenu";
 import ContainerEditor from "./ContainerEditor";
+import CollapsibleEditor from "./CollapsibleEditor";
 import SectionEditor from "./SectionEditor";
 import TextDisplayEditor from "./TextDisplayEditor";
 import MediaGalleryEditor from "./MediaGalleryEditor";
@@ -45,6 +46,7 @@ interface BlockListProps {
   onTreeChange: (next: V2Component[]) => void;
   allowAvatarPlaceholder?: boolean;
   nested: boolean;
+  insideCollapsible?: boolean;
   containerId?: string;
   containerLabel?: string;
   onAnnounce: (message: string) => void;
@@ -63,6 +65,7 @@ const BlockList: FC<BlockListProps> = ({
   onTreeChange,
   allowAvatarPlaceholder,
   nested,
+  insideCollapsible,
   containerId,
   containerLabel,
   onAnnounce,
@@ -133,7 +136,7 @@ const BlockList: FC<BlockListProps> = ({
               !nested && block.type !== "container" ? topLevelContainers : undefined
             }
             onMoveIntoContainer={handleMoveIntoContainer}
-            canMoveOutOfContainer={nested}
+            canMoveOutOfContainer={nested && !insideCollapsible}
             onMoveOutOfContainer={handleMoveOutOfContainer}
             onDelete={handleDelete}
             nested={nested}
@@ -157,6 +160,19 @@ const BlockList: FC<BlockListProps> = ({
                 blockErrors={blockErrors}
               />
             )}
+            {block.type === "collapsible" && (
+              <CollapsibleEditor
+                value={block}
+                onChange={handleUpdate}
+                allowAvatarPlaceholder={allowAvatarPlaceholder}
+                tree={tree}
+                onTreeChange={onTreeChange}
+                onAnnounce={onAnnounce}
+                disabled={disabled}
+                budgetMax={budgetMax}
+                availablePanels={availablePanels}
+                allPanels={allPanels}
+                selectMenuModeOn={selectMenuModeOn}
                 saveAttempted={saveAttempted}
                 blockErrors={blockErrors}
               />
@@ -210,7 +226,7 @@ const BlockList: FC<BlockListProps> = ({
       })}
       {canAddMore && (
         <AddBlockMenu
-          exclude={nested ? ["container"] : []}
+          exclude={insideCollapsible ? ["container", "collapsible"] : nested ? ["container"] : []}
           tree={tree}
           availablePanels={availablePanels}
           selectMenuModeOn={selectMenuModeOn}

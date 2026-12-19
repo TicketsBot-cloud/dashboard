@@ -76,6 +76,14 @@ func container(children ...component.Component) component.Component {
 	return component.BuildContainer(component.Container{Components: children})
 }
 
+func collapsible(items ...component.CollapsibleItem) component.Component {
+	return component.BuildCollapsible(component.Collapsible{Items: items})
+}
+
+func collapsibleItem(label string, children ...component.Component) component.CollapsibleItem {
+	return component.CollapsibleItem{Label: label, Components: children}
+}
+
 func section(accessory component.Component, children ...component.Component) component.Component {
 	return component.BuildSection(component.Section{Components: children, Accessory: accessory})
 }
@@ -315,6 +323,37 @@ func TestValidateComponentTree(t *testing.T) {
 		{name: "own panel item outside a panel message", tree: []component.Component{row(menu(menuOwnPanel()))}, rules: multiPanelRules, wantErr: "Menu item"},
 		{name: "bare menu item", tree: []component.Component{component.BuildMenuActionItem(menuLink("Go", "https://example.com"))}, wantErr: "not allowed"},
 
+		{name: "collapsible at the top level", tree: []component.Component{collapsible(collapsibleItem("FAQ", text("a")))}},
+		{name: "collapsible in a container", tree: []component.Component{container(text("a"), collapsible(collapsibleItem("FAQ", text("b"))))}},
+		{name: "collapsible with 0 items", tree: []component.Component{collapsible()}, wantErr: "Collapsible: needs between 1 and 10 items"},
+		{name: "collapsible with 10 items", tree: []component.Component{collapsible(slices.Repeat([]component.CollapsibleItem{collapsibleItem("FAQ", text("a"))}, 10)...)}},
+		{name: "collapsible with 11 items", tree: []component.Component{collapsible(slices.Repeat([]component.CollapsibleItem{collapsibleItem("FAQ", text("a"))}, 11)...)}, wantErr: "Collapsible: needs between 1 and 10 items"},
+		{name: "collapsible item with a blank label", tree: []component.Component{collapsible(collapsibleItem(" \t", text("a")))}, wantErr: "Collapsible: item labels cannot be blank"},
+		{name: "collapsible item label at 100", tree: []component.Component{collapsible(collapsibleItem(strings.Repeat("é", 100), text("a")))}},
+		{name: "collapsible item label at 101", tree: []component.Component{collapsible(collapsibleItem(strings.Repeat("é", 101), text("a")))}, wantErr: "Collapsible: item labels must be 100 characters or fewer"},
+		{name: "collapsible item label with a null byte", tree: []component.Component{collapsible(collapsibleItem("F\x00Q", text("a")))}, wantErr: "Collapsible: item labels cannot contain null characters"},
+		{name: "collapsible item description at 100", tree: []component.Component{collapsible(component.CollapsibleItem{Label: "FAQ", Description: strPtr(strings.Repeat("é", 100)), Components: texts(1)})}},
+		{name: "collapsible item description at 101", tree: []component.Component{collapsible(component.CollapsibleItem{Label: "FAQ", Description: strPtr(strings.Repeat("é", 101)), Components: texts(1)})}, wantErr: "Collapsible: item descriptions must be 100 characters or fewer"},
+		{name: "collapsible item description with a null byte", tree: []component.Component{collapsible(component.CollapsibleItem{Label: "FAQ", Description: strPtr("a\x00"), Components: texts(1)})}, wantErr: "Collapsible: item descriptions cannot contain null characters"},
+		{name: "blank collapsible item description", tree: []component.Component{collapsible(component.CollapsibleItem{Label: "FAQ", Description: strPtr(" "), Components: texts(1)})}},
+		{name: "empty collapsible item", tree: []component.Component{collapsible(collapsibleItem("FAQ"))}, wantErr: "Collapsible: items cannot be empty"},
+		{name: "container in a collapsible item", tree: []component.Component{collapsible(collapsibleItem("FAQ", container(text("a"))))}, wantErr: "Container: cannot be placed inside a collapsible"},
+		{name: "collapsible in a collapsible item", tree: []component.Component{collapsible(collapsibleItem("FAQ", collapsible(collapsibleItem("FAQ", text("a")))))}, wantErr: "Collapsible: cannot be placed inside another collapsible"},
+		{name: "collapsible in a collapsible inside a container", tree: []component.Component{container(collapsible(collapsibleItem("FAQ", collapsible(collapsibleItem("FAQ", text("a"))))))}, wantErr: "Collapsible: cannot be placed inside another collapsible"},
+		{name: "collapsible item holding rows, sections, galleries and separators", tree: []component.Component{collapsible(collapsibleItem("FAQ", text("a"), section(thumb("https://example.com/a.png"), text("b")), gallery("https://example.com/1.png"), row(linkBtn("Go", "https://example.com"), menu(menuLink("Docs", "https://example.com"))), component.BuildSeparator(component.Separator{})))}},
+		{name: "file in a collapsible item", tree: []component.Component{collapsible(collapsibleItem("FAQ", component.BuildFile(component.File{File: component.UnfurledMediaItem{Url: "https://example.com/a.pdf"}})))}, wantErr: "File"},
+		{name: "bare button in a collapsible item", tree: []component.Component{collapsible(collapsibleItem("FAQ", linkBtn("Go", "https://example.com")))}, wantErr: "action row"},
+		{name: "collapsible in an action row", tree: []component.Component{row(collapsible(collapsibleItem("FAQ", text("a"))))}, wantErr: "Action row"},
+		{name: "collapsible as a section accessory", tree: []component.Component{section(collapsible(collapsibleItem("FAQ", text("a"))), text("b"))}, wantErr: "accessory"},
+		{name: "panel placements in collapsible items", tree: []component.Component{collapsible(collapsibleItem("A", row(panelBtn(1))), collapsibleItem("B", section(menu(menuPanel(2)), text("a"))), collapsibleItem("C", row(dropdownNode())))}, rules: multiPanelRules},
+		{name: "panel placement in a collapsible item outside a multi-panel", tree: []component.Component{collapsible(collapsibleItem("A", row(panelBtn(1))))}, wantErr: "Panel button"},
+		{name: "panel placed in a collapsible item and in a row", tree: []component.Component{row(panelBtn(1)), collapsible(collapsibleItem("A", row(panelBtn(1))))}, rules: multiPanelRules, wantErr: "more than once"},
+		{name: "own panel button in a collapsible item", tree: []component.Component{collapsible(collapsibleItem("A", row(ownPanelBtn())))}, rules: panelMessageRules},
+		{name: "collapsible and its blocks count, items do not", tree: append(texts(37), collapsible(collapsibleItem("A", text("a")), collapsibleItem("B", text("b"))))},
+		{name: "collapsible and its blocks one over the limit", tree: append(texts(38), collapsible(collapsibleItem("A", text("a")), collapsibleItem("B", text("b")))), wantErr: "Too many components"},
+		{name: "collapsible labels and descriptions excluded from the text total", tree: []component.Component{text(strings.Repeat("a", 4000)), collapsible(component.CollapsibleItem{Label: strings.Repeat("é", 100), Description: strPtr(strings.Repeat("é", 100)), Components: []component.Component{component.BuildSeparator(component.Separator{})}})}},
+		{name: "collapsible item text counts towards the text total", tree: []component.Component{text(strings.Repeat("a", 2000)), collapsible(collapsibleItem("FAQ", text(strings.Repeat("b", 2001))))}, wantErr: "4000"},
+
 		{name: "text input", tree: []component.Component{component.Component{Type: component.ComponentInputText, ComponentData: component.InputText{}}}, wantErr: "not allowed"},
 		{name: "label", tree: []component.Component{component.BuildLabel(component.Label{Label: "x"})}, wantErr: "not allowed"},
 		{name: "user select in a row", tree: []component.Component{row(component.Component{Type: component.ComponentUserSelect, ComponentData: component.UserSelect{}})}, rules: multiPanelRules, wantErr: "Action row"},
@@ -367,6 +406,12 @@ func TestValidateComponentTree_Result(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.ownPlaced)
 	require.Equal(t, 4, result.count)
+
+	result, err = validateComponentTree([]component.Component{collapsible(collapsibleItem("A", text("a")), collapsibleItem("B", row(panelBtn(1))), collapsibleItem("C", row(dropdownNode())))}, multiPanelRules)
+	require.NoError(t, err)
+	require.Equal(t, map[int]bool{1: true}, result.placed)
+	require.True(t, result.dropdownUsed)
+	require.Equal(t, 6, result.count)
 }
 
 func TestParsePanelPlacement(t *testing.T) {
@@ -431,6 +476,7 @@ func TestNormaliseComponentTree(t *testing.T) {
 	cleanMedia := component.UnfurledMediaItem{Url: "https://example.com/a.png"}
 	alt := strPtr("alt")
 	spoiler := true
+	expanded, collapsed := true, false
 
 	tests := []struct {
 		name string
@@ -502,6 +548,22 @@ func TestNormaliseComponentTree(t *testing.T) {
 			want: menu(menuPanel(3)),
 		},
 		{
+			name: "collapsible drops its id, blank descriptions and expanded false",
+			in: component.BuildCollapsible(component.Collapsible{Id: intPtr(4), Items: []component.CollapsibleItem{
+				{Label: "A", Description: strPtr(" \t"), Expanded: &collapsed, Components: []component.Component{text("a")}},
+				{Label: "B", Description: strPtr("About"), Expanded: &expanded, Components: []component.Component{text("b")}},
+			}}),
+			want: collapsible(
+				collapsibleItem("A", text("a")),
+				component.CollapsibleItem{Label: "B", Description: strPtr("About"), Expanded: &expanded, Components: []component.Component{text("b")}},
+			),
+		},
+		{
+			name: "collapsible item children are normalised",
+			in:   collapsible(collapsibleItem("A", section(component.BuildThumbnail(component.Thumbnail{Media: junkMedia}), text("hi")), row(component.BuildButton(component.Button{Label: "x", CustomId: "panel:3", Style: component.ButtonStyleDanger, Disabled: true})))),
+			want: collapsible(collapsibleItem("A", section(component.BuildThumbnail(component.Thumbnail{Media: cleanMedia}), text("hi")), row(component.BuildButton(component.Button{CustomId: "panel:3", Style: component.ButtonStyleDanger})))),
+		},
+		{
 			name: "nested nodes are normalised",
 			in: container(
 				section(component.BuildThumbnail(component.Thumbnail{Media: junkMedia}), text("hi")),
@@ -526,9 +588,16 @@ func TestNormaliseComponentTree(t *testing.T) {
 	})
 
 	t.Run("the input is not mutated", func(t *testing.T) {
-		in := []component.Component{component.BuildThumbnail(component.Thumbnail{Media: junkMedia})}
+		in := []component.Component{
+			component.BuildThumbnail(component.Thumbnail{Media: junkMedia}),
+			collapsible(component.CollapsibleItem{Label: "A", Description: strPtr(" "), Components: []component.Component{section(component.BuildThumbnail(component.Thumbnail{Media: junkMedia}), text("a"))}}),
+		}
 		normaliseComponentTree(in)
 		require.Equal(t, junkMedia, in[0].ComponentData.(component.Thumbnail).Media)
+
+		item := in[1].ComponentData.(component.Collapsible).Items[0]
+		require.Equal(t, strPtr(" "), item.Description)
+		require.Equal(t, junkMedia, item.Components[0].ComponentData.(component.Section).Accessory.ComponentData.(component.Thumbnail).Media)
 	})
 
 	t.Run("junk never reaches the stored json", func(t *testing.T) {
@@ -557,6 +626,24 @@ func TestNormaliseComponentTree(t *testing.T) {
 			{"components":[{"type":26,"style":1,"label":"","custom_id":"panel:0"}]},
 			{"label":"More","components":[{"type":26,"style":3,"label":"Docs","url":"https://example.com"}]}
 		]}}]`, *stored)
+
+		roundTripped, err := unmarshalComponents(stored)
+		require.NoError(t, err)
+		require.Equal(t, normaliseComponentTree(in), roundTripped)
+	})
+
+	t.Run("stored collapsible json", func(t *testing.T) {
+		in := []component.Component{container(component.BuildCollapsible(component.Collapsible{Id: intPtr(9), Items: []component.CollapsibleItem{
+			{Label: "FAQ", Description: strPtr(" "), Expanded: &collapsed, Components: []component.Component{text("a")}},
+			{Label: "More", Description: strPtr("About"), Expanded: &expanded, Components: []component.Component{row(component.BuildButton(component.Button{Label: "SECRET", CustomId: "panel:1", Style: component.ButtonStyleDanger}))}},
+		}}))}
+
+		stored, err := marshalComponents(normaliseComponentTree(in))
+		require.NoError(t, err)
+		require.JSONEq(t, `[{"type":17,"components":[{"type":24,"items":[
+			{"label":"FAQ","components":[{"type":10,"content":"a"}]},
+			{"label":"More","description":"About","expanded":true,"components":[{"type":1,"components":[{"type":2,"label":"","custom_id":"panel:1","style":4,"disabled":false}]}]}
+		]}]}]`, *stored)
 
 		roundTripped, err := unmarshalComponents(stored)
 		require.NoError(t, err)

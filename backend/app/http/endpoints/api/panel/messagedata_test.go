@@ -97,6 +97,26 @@ func TestPanelMessageData_BuildEditData(t *testing.T) {
 		require.Equal(t, ownPanelCustomId, stored.Accessory.ComponentData.(component.Button).CustomId)
 	})
 
+	t.Run("v2 resolves the own panel button inside a collapsible item", func(t *testing.T) {
+		tree := []component.Component{collapsible(collapsibleItem("FAQ", text("hello"), row(ownPanelBtn())))}
+		p := &panelMessageData{
+			UsesComponentsV2: true,
+			Components:       tree,
+			ButtonLabel:      "Open a ticket",
+			CustomId:         "open_ticket",
+		}
+
+		data := p.buildEditData()
+
+		require.Len(t, data.Components, 1, "a placed button needs no open ticket row")
+		item := data.Components[0].ComponentData.(component.Collapsible).Items[0]
+		require.Equal(t, "FAQ", item.Label)
+		require.Equal(t, []component.Button{p.button()}, rowButtons(t, item.Components[1]))
+
+		stored := tree[0].ComponentData.(component.Collapsible).Items[0].Components[1]
+		require.Equal(t, ownPanelCustomId, rowButtons(t, stored)[0].CustomId)
+	})
+
 	t.Run("v2 resolves the own panel item in place", func(t *testing.T) {
 		tests := []struct {
 			name, label string
@@ -379,6 +399,7 @@ func TestMultiPanelMessageData_RendersEmpty(t *testing.T) {
 		{name: "row of placements", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{row(panelBtn(1), panelBtn(2))}}, want: true},
 		{name: "sections with panel accessories", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{container(section(panelBtn(1), text("a")))}}, want: true},
 		{name: "menus of panel items", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{row(menu(menuPanel(1))), section(menu(menuPanel(2)), text("a"))}}, want: true},
+		{name: "collapsible of placements", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{collapsible(collapsibleItem("A", row(panelBtn(1))), collapsibleItem("B", section(menu(menuPanel(2)), text("a"))))}}, want: true},
 		{name: "empty tree", data: multiPanelMessageData{UsesComponentsV2: true}, want: true},
 		{name: "placed dropdown", data: multiPanelMessageData{UsesComponentsV2: true, SelectMenu: true, Components: []component.Component{row(dropdownNode())}}, want: true},
 		{name: "text and placements", data: multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{text("a"), row(panelBtn(1))}}},
@@ -726,6 +747,60 @@ func TestBuildComponents_V2(t *testing.T) {
 		tree, _ := d.buildComponents(panels)
 		require.Len(t, tree, 5)
 	})
+
+	t.Run("panels placed inside collapsible items resolved, rest appended", func(t *testing.T) {
+		expanded := true
+		d := multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{
+			collapsible(
+				component.CollapsibleItem{Label: "FAQ", Description: strPtr("About"), Expanded: &expanded, Components: []component.Component{text("a"), row(panelBtn(2))}},
+				collapsibleItem("More", section(menu(menuPanel(3)), text("b"))),
+			),
+		}}
+
+		tree, system := d.buildComponents(panels)
+		require.Len(t, tree, 1)
+
+		items := tree[0].ComponentData.(component.Collapsible).Items
+		require.Len(t, items, 2)
+		require.Equal(t, "FAQ", items[0].Label)
+		require.Equal(t, strPtr("About"), items[0].Description)
+		require.Equal(t, &expanded, items[0].Expanded)
+		require.Equal(t, "c2", rowButtons(t, items[0].Components[1])[0].CustomId)
+		require.Equal(t, "c3", menuItems(t, items[1].Components[0].ComponentData.(component.Section).Accessory)[0].CustomId)
+
+		require.Len(t, system, 1)
+		appended := rowButtons(t, system[0])
+		require.Len(t, appended, 1)
+		require.Equal(t, "c1", appended[0].CustomId)
+	})
+
+	t.Run("dropdown inside a collapsible item lists only unplaced panels", func(t *testing.T) {
+		d := multiPanelMessageData{UsesComponentsV2: true, SelectMenu: true, Components: []component.Component{
+			container(collapsible(collapsibleItem("Pick", row(dropdownNode())), collapsibleItem("Direct", row(panelBtn(1))))),
+		}}
+
+		tree, system := d.buildComponents(panels)
+		require.Nil(t, system)
+		require.Len(t, tree, 1)
+
+		items := tree[0].ComponentData.(component.Container).Components[0].ComponentData.(component.Collapsible).Items
+		sm := items[0].Components[0].ComponentData.(component.ActionRow).Components[0].ComponentData.(component.SelectMenu)
+		require.Len(t, sm.Options, 2)
+		require.Equal(t, "c2", sm.Options[0].Value)
+		require.Equal(t, "c3", sm.Options[1].Value)
+	})
+
+	t.Run("stale placements drop emptied items and collapsibles", func(t *testing.T) {
+		d := multiPanelMessageData{UsesComponentsV2: true, Components: []component.Component{
+			collapsible(collapsibleItem("Gone", row(panelBtn(99))), collapsibleItem("Kept", text("a"), row(panelBtn(98)))),
+			collapsible(collapsibleItem("Gone", row(panelBtn(97)))),
+			container(collapsible(collapsibleItem("Gone", section(panelBtn(96), text("b"))))),
+		}}
+
+		tree, system := d.buildComponents(panels)
+		require.Equal(t, []component.Component{collapsible(collapsibleItem("Kept", text("a")))}, tree)
+		require.Len(t, rowButtons(t, system[0]), 3)
+	})
 }
 
 func TestBuildComponents_NoMarkerReachesDiscord(t *testing.T) {
@@ -749,6 +824,11 @@ func TestBuildComponents_NoMarkerReachesDiscord(t *testing.T) {
 			menuOwnPanel(),
 		)),
 		section(menu(menuPanel(5)), text("a")),
+		collapsible(
+			collapsibleItem("x", row(panelBtn(99)), section(panelBtn(97), text("a"))),
+			collapsibleItem("y", row(menu(menuPanel(5), component.MenuActionItem{Label: "x", CustomId: "close"})), component.BuildFile(component.File{})),
+		),
+		container(collapsible(collapsibleItem("z", row(panelBtn(98)), row(component.BuildButton(component.Button{Label: "x", Style: component.ButtonStylePrimary, CustomId: "close"}))))),
 		component.BuildLabel(component.Label{Label: "x"}),
 		component.Component{Type: component.ComponentInputText, ComponentData: component.InputText{}},
 		component.BuildFile(component.File{}),
@@ -769,6 +849,7 @@ func TestBuildComponents_NoMarkerReachesDiscord(t *testing.T) {
 		require.NotContains(t, string(raw), `"type":25`)
 		require.NotContains(t, string(raw), `"type":19`)
 		require.NotContains(t, string(raw), `"type":13`)
+		require.NotContains(t, string(raw), `"type":24`)
 	}
 }
 
@@ -776,14 +857,24 @@ func TestMapComponentTree_DropsParentsThatCannotRender(t *testing.T) {
 	dropAll := func(component.Component) (component.Component, bool) { return component.Component{}, false }
 	keepAll := func(c component.Component) (component.Component, bool) { return c, true }
 
+	dropText := func(c component.Component) (component.Component, bool) {
+		_, isText := c.ComponentData.(component.TextDisplay)
+		return c, !isText
+	}
+
+	separator := component.BuildSeparator(component.Separator{})
 	tree := []component.Component{
 		container(row(linkBtn("Go", "https://example.com"))),
 		section(thumb("https://example.com/a.png"), text("a")),
+		collapsible(collapsibleItem("A", text("a")), collapsibleItem("B", separator)),
 	}
 
 	require.Empty(t, mapComponentTree(tree, dropAll))
-	require.Len(t, mapComponentTree(tree, keepAll), 2)
+	require.Len(t, mapComponentTree(tree, keepAll), 3)
 	require.Empty(t, mapComponentTree(nil, keepAll))
+
+	require.Equal(t, []component.Component{collapsible(collapsibleItem("B", separator))}, mapComponentTree(tree[2:], dropText))
+	require.Equal(t, collapsible(collapsibleItem("A", text("a")), collapsibleItem("B", separator)), tree[2], "the input is not mutated")
 }
 
 func TestCorruptStoredTreeStaysComponentsV2(t *testing.T) {

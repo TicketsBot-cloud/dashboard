@@ -359,6 +359,21 @@ func mapComponentTree(nodes []component.Component, fn func(component.Component) 
 			}
 
 			c.ComponentData = data
+		case component.Collapsible:
+			items := make([]component.CollapsibleItem, 0, len(data.Items))
+			for _, item := range data.Items {
+				item.Components = mapComponentTree(item.Components, fn)
+				if len(item.Components) > 0 {
+					items = append(items, item)
+				}
+			}
+
+			if len(items) == 0 {
+				continue
+			}
+
+			data.Items = items
+			c.ComponentData = data
 		default:
 			resolved, ok := fn(c)
 			if !ok {

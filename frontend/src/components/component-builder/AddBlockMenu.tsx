@@ -33,6 +33,7 @@ interface AddBlockMenuProps {
 
 const LAYOUT_TYPES: V2ComponentType[] = [
   "container",
+  "collapsible",
   "section",
   "separator",
   "button_row",

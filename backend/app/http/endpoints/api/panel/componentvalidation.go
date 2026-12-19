@@ -24,10 +24,12 @@ const (
 	maxMediaDescriptionLength    = 1024
 	maxButtonLabelLength         = 80
 	maxMenuItemDescriptionLength = 100
+	maxCollapsibleTextLength     = 100
 	maxActionRowChildren         = 5
 	maxMenuItems                 = 8
 	maxSectionTextDisplays       = 3
 	maxGalleryItems              = 10
+	maxCollapsibleItems          = 10
 
 	// Marks a panel placed in a multi-panel tree; replaced by the real panel button before sending.
 	panelPlacementPrefix = "panel:"
@@ -126,6 +128,8 @@ func (v *treeValidator) node(c component.Component, inContainer bool) error {
 		}
 
 		return nil
+	case component.Collapsible:
+		return v.collapsible(d)
 	case component.Section:
 		return v.section(d)
 	case component.TextDisplay:
@@ -432,6 +436,59 @@ func linkItem(item component.MenuActionItem) error {
 	return nil
 }
 
+func (v *treeValidator) collapsible(c component.Collapsible) error {
+	if len(c.Items) < 1 || len(c.Items) > maxCollapsibleItems {
+		return validation.NewInvalidInputErrorf("Collapsible: needs between 1 and %d items", maxCollapsibleItems)
+	}
+
+	for _, item := range c.Items {
+		if strings.TrimSpace(item.Label) == "" {
+			return validation.NewInvalidInputError("Collapsible: item labels cannot be blank")
+		}
+
+		if err := checkCollapsibleText("labels", item.Label); err != nil {
+			return err
+		}
+
+		if item.Description != nil {
+			if err := checkCollapsibleText("descriptions", *item.Description); err != nil {
+				return err
+			}
+		}
+
+		if len(item.Components) == 0 {
+			return validation.NewInvalidInputError("Collapsible: items cannot be empty")
+		}
+
+		for _, child := range item.Components {
+			switch child.ComponentData.(type) {
+			case component.Container:
+				return validation.NewInvalidInputError("Container: cannot be placed inside a collapsible")
+			case component.Collapsible:
+				return validation.NewInvalidInputError("Collapsible: cannot be placed inside another collapsible")
+			}
+
+			if err := v.node(child, true); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func checkCollapsibleText(field, s string) error {
+	if utf8.RuneCountInString(s) > maxCollapsibleTextLength {
+		return validation.NewInvalidInputErrorf("Collapsible: item %s must be %d characters or fewer", field, maxCollapsibleTextLength)
+	}
+
+	if strings.ContainsRune(s, 0) {
+		return validation.NewInvalidInputErrorf("Collapsible: item %s cannot contain null characters", field)
+	}
+
+	return nil
+}
+
 func (v *treeValidator) dropdown(s component.SelectMenu) error {
 	if s.CustomId != panelDropdownCustomId {
 		return validation.NewInvalidInputError("Dropdown: only the panel dropdown can be placed in a message")
@@ -580,6 +637,8 @@ func normaliseComponent(c component.Component) component.Component {
 		c.ComponentData = normaliseButton(d)
 	case component.OverflowMenu:
 		c.ComponentData = normaliseOverflowMenu(d)
+	case component.Collapsible:
+		c.ComponentData = normaliseCollapsible(d)
 	}
 
 	return c
@@ -605,6 +664,18 @@ func normaliseOverflowMenu(m component.OverflowMenu) component.OverflowMenu {
 	}
 
 	return component.OverflowMenu{Groups: groups}
+}
+
+func normaliseCollapsible(c component.Collapsible) component.Collapsible {
+	items := make([]component.CollapsibleItem, len(c.Items))
+	for i, item := range c.Items {
+		items[i] = component.CollapsibleItem{Label: item.Label, Description: nilIfBlank(item.Description), Components: normaliseComponentTree(item.Components)}
+		if item.Expanded != nil && *item.Expanded {
+			items[i].Expanded = item.Expanded
+		}
+	}
+
+	return component.Collapsible{Items: items}
 }
 
 func normaliseMenuItem(item component.MenuActionItem) component.MenuActionItem {

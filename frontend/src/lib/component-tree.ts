@@ -16,6 +16,7 @@ const DiscordComponentType = {
   MediaGallery: 12,
   Separator: 14,
   Container: 17,
+  Collapsible: 24,
   OverflowMenu: 25,
   MenuActionItem: 26,
 } as const;
@@ -48,6 +49,8 @@ export const MAX_GALLERY_ITEMS = 10;
 export const MAX_ROW_BUTTONS = 5;
 export const MAX_MENU_ITEMS = 8;
 export const MAX_MENU_DESCRIPTION_LENGTH = 100;
+export const MAX_COLLAPSIBLE_ITEMS = 10;
+export const MAX_COLLAPSIBLE_TEXT_LENGTH = 100;
 
 export const PANEL_MESSAGE_RESERVED = 2;
 
@@ -55,6 +58,7 @@ const WELCOME_FORM_RESERVED = 6;
 
 export type V2ComponentType =
   | "container"
+  | "collapsible"
   | "section"
   | "text_display"
   | "media_gallery"
@@ -97,6 +101,19 @@ export interface V2Container extends V2Base {
   accentColor?: string;
   spoiler?: boolean;
   components: V2Component[];
+}
+
+export interface V2CollapsibleItem {
+  id: string;
+  label: string;
+  description?: string;
+  expanded?: boolean;
+  components: V2Component[];
+}
+
+export interface V2Collapsible extends V2Base {
+  type: "collapsible";
+  items: V2CollapsibleItem[];
 }
 
 export interface V2Section extends V2Base {
@@ -144,6 +161,7 @@ export interface V2PanelSelect extends V2Base {
 
 export type V2Component =
   | V2Container
+  | V2Collapsible
   | V2Section
   | V2TextDisplay
   | V2MediaGallery
@@ -159,6 +177,8 @@ export function createEmptyBlock(type: V2ComponentType): V2Component {
   switch (type) {
     case "container":
       return { id: newId(), type: "container", components: [] };
+    case "collapsible":
+      return { id: newId(), type: "collapsible", items: [createCollapsibleItem()] };
     case "section":
       return { id: newId(), type: "section", components: [{ id: newId(), content: "" }] };
     case "text_display":
@@ -174,6 +194,10 @@ export function createEmptyBlock(type: V2ComponentType): V2Component {
   }
 }
 
+export function createCollapsibleItem(): V2CollapsibleItem {
+  return { id: newId(), label: "", components: [] };
+}
+
 export function createMenuGroup(): V2MenuGroup {
   return { id: newId(), items: [{ id: newId(), label: "", url: "" }] };
 }
@@ -186,6 +210,8 @@ export function blockLabel(type: V2ComponentType): string {
   switch (type) {
     case "container":
       return "Container";
+    case "collapsible":
+      return "Collapsible";
     case "section":
       return "Section";
     case "text_display":
@@ -368,6 +394,19 @@ function buildComponent(block: V2Component, resolve?: PreviewResolver): ApiCompo
         ...(block.spoiler ? { spoiler: true } : {}),
       };
     }
+    case "collapsible":
+      return {
+        type: DiscordComponentType.Collapsible,
+        items: block.items.map((item) => ({
+          ...(resolve ? { preview_key: item.id } : {}),
+          label: item.label,
+          ...(notBlank(item.description) ? { description: item.description } : {}),
+          ...(item.expanded ? { expanded: true } : {}),
+          components: item.components
+            .map((child) => buildComponent(child, resolve))
+            .filter((c): c is ApiComponent => c !== null),
+        })),
+      };
     case "section": {
       const section: ApiComponent = {
         type: DiscordComponentType.Section,
@@ -517,6 +556,18 @@ function fromApiComponent(node: unknown): V2Component | null {
         components: fromApiComponents(obj.components),
       };
     }
+    case DiscordComponentType.Collapsible:
+      return {
+        id: newId(),
+        type: "collapsible",
+        items: (Array.isArray(obj.items) ? obj.items : []).map((item: ApiComponent) => ({
+          id: newId(),
+          label: typeof item?.label === "string" ? item.label : "",
+          description: typeof item?.description === "string" ? item.description : undefined,
+          expanded: !!item?.expanded,
+          components: fromApiComponents(item?.components),
+        })),
+      };
     case DiscordComponentType.Section: {
       const textChildren: V2TextChild[] = Array.isArray(obj.components)
         ? obj.components
@@ -797,6 +848,8 @@ export function countBlocks(tree: V2Component[]): number {
     count++;
     if (block.type === "container") {
       count += countBlocks(block.components);
+    } else if (block.type === "collapsible") {
+      for (const item of block.items) count += countBlocks(item.components);
     } else if (block.type === "section") {
       count += block.components.length;
       if (block.accessory) count += countChild(block.accessory);
@@ -859,6 +912,8 @@ export function getPlacedPanelIds(tree: V2Component[], menuItemsOnly = false): S
     for (const block of nodes) {
       if (block.type === "container") {
         visit(block.components);
+      } else if (block.type === "collapsible") {
+        for (const item of block.items) visit(item.components);
       } else if (block.type === "section") {
         if (block.accessory) addPlaced(block.accessory);
       } else if (block.type === "button_row") {
@@ -875,18 +930,30 @@ export function hasPanelSelectBlock(tree: V2Component[]): boolean {
   return tree.some(
     (block) =>
       block.type === "panel_select" ||
-      (block.type === "container" && hasPanelSelectBlock(block.components)),
+      (block.type === "container" && hasPanelSelectBlock(block.components)) ||
+      (block.type === "collapsible" &&
+        block.items.some((item) => hasPanelSelectBlock(item.components))),
   );
 }
 
 export function removePanelSelectBlock(tree: V2Component[]): V2Component[] {
   return tree
     .filter((block) => block.type !== "panel_select")
-    .map((block) =>
-      block.type === "container"
-        ? { ...block, components: removePanelSelectBlock(block.components) }
-        : block,
-    );
+    .map((block) => {
+      if (block.type === "container") {
+        return { ...block, components: removePanelSelectBlock(block.components) };
+      }
+      if (block.type === "collapsible") {
+        return {
+          ...block,
+          items: block.items.map((item) => ({
+            ...item,
+            components: removePanelSelectBlock(item.components),
+          })),
+        };
+      }
+      return block;
+    });
 }
 
 function pruneMenu<T extends V2OverflowMenu>(menu: T, validIds: Set<number>): T | null {
@@ -907,6 +974,14 @@ export function prunePlacedPanels(tree: V2Component[], validIds: Set<number>): V
   for (const block of tree) {
     if (block.type === "container") {
       result.push({ ...block, components: prunePlacedPanels(block.components, validIds) });
+    } else if (block.type === "collapsible") {
+      result.push({
+        ...block,
+        items: block.items.map((item) => ({
+          ...item,
+          components: prunePlacedPanels(item.components, validIds),
+        })),
+      });
     } else if (block.type === "section") {
       const accessory = block.accessory;
       if (accessory?.kind === "overflow_menu") {
@@ -1006,6 +1081,8 @@ export function countTreeText(tree: V2Component[]): number {
   for (const block of tree) {
     if (block.type === "container") {
       count += countTreeText(block.components);
+    } else if (block.type === "collapsible") {
+      for (const item of block.items) count += countTreeText(item.components);
     } else if (block.type === "section") {
       for (const child of block.components) count += countCharacters(child.content);
     } else if (block.type === "text_display") {
@@ -1035,6 +1112,8 @@ export const blankTextError = (content: string): string | undefined =>
   RE_NOT_GO_SPACE.test(content) ? undefined : BLANK_TEXT_MESSAGE;
 export const linkLabelError = (label: string): string | undefined =>
   RE_NOT_GO_SPACE.test(label) ? undefined : LINK_LABEL_MESSAGE;
+export const collapsibleLabelError = (label: string): string | undefined =>
+  RE_NOT_GO_SPACE.test(label) ? undefined : "Every collapsible item needs a label.";
 export const linkUrlError = (url: string): string | undefined =>
   validUrl(url) ? undefined : LINK_URL_MESSAGE;
 export const mediaUrlError = (
@@ -1104,15 +1183,31 @@ export function validateComponentTree(
     }
   };
 
-  const visit = (nodes: V2Component[], insideContainer: boolean) => {
+  const visit = (nodes: V2Component[], parent?: "container" | "collapsible") => {
     for (const block of nodes) {
       switch (block.type) {
         case "container":
-          if (insideContainer) {
+          if (parent === "container") {
             add("A container cannot be placed inside another container.", block.id);
+          } else if (parent === "collapsible") {
+            add("A container cannot be placed inside a collapsible.", block.id);
           }
           if (block.components.length === 0) add("A container cannot be empty.", block.id);
-          visit(block.components, true);
+          visit(block.components, "container");
+          break;
+        case "collapsible":
+          if (parent === "collapsible") {
+            add("A collapsible cannot be placed inside another collapsible.", block.id);
+          }
+          if (block.items.length < 1 || block.items.length > MAX_COLLAPSIBLE_ITEMS) {
+            add(`A collapsible needs 1 to ${MAX_COLLAPSIBLE_ITEMS} items.`, block.id);
+          }
+          for (const item of block.items) {
+            const labelError = collapsibleLabelError(item.label);
+            if (labelError) add(labelError, item.id, true);
+            if (item.components.length === 0) add("A collapsible item cannot be empty.", item.id);
+            visit(item.components, "collapsible");
+          }
           break;
         case "section":
           if (block.components.length < 1 || block.components.length > MAX_SECTION_TEXTS) {
@@ -1163,7 +1258,7 @@ export function validateComponentTree(
     }
   };
 
-  visit(tree, false);
+  visit(tree);
 
   if (opts.requireContent && tree.length === 0) {
     add(EMPTY_TREE_MESSAGE);
@@ -1187,15 +1282,21 @@ interface BlockLocation {
   containerId?: string;
 }
 
-function locateBlock(tree: V2Component[], id: string): BlockLocation | null {
-  const topIndex = tree.findIndex((b) => b.id === id);
-  if (topIndex !== -1) return { list: tree, index: topIndex };
+function locateBlock(tree: V2Component[], id: string, containerId?: string): BlockLocation | null {
+  const index = tree.findIndex((b) => b.id === id);
+  if (index !== -1) return { list: tree, index, containerId };
 
   for (const block of tree) {
-    if (block.type === "container") {
-      const index = block.components.findIndex((b) => b.id === id);
-      if (index !== -1) return { list: block.components, index, containerId: block.id };
-    }
+    const found =
+      block.type === "container"
+        ? locateBlock(block.components, id, block.id)
+        : block.type === "collapsible"
+          ? block.items.reduce<BlockLocation | null>(
+              (hit, item) => hit ?? locateBlock(item.components, id, item.id),
+              null,
+            )
+          : null;
+    if (found) return found;
   }
 
   return null;
@@ -1216,9 +1317,16 @@ export function blockPositionLabels(tree: V2Component[]): Map<string, string> {
     blocks.forEach((block, index) => {
       const label = blockLabel(block.type);
       const shellLabel = blocks.length > 1 ? `${label} (${index + 1} of ${blocks.length})` : label;
-      labels.set(block.id, containerLabel ? `${containerLabel}, ${shellLabel}` : shellLabel);
+      const fullLabel = containerLabel ? `${containerLabel}, ${shellLabel}` : shellLabel;
+      labels.set(block.id, fullLabel);
       if (block.type === "container") {
         visit(block.components, containerLabels.get(block.id) ?? "Container");
+      } else if (block.type === "collapsible") {
+        block.items.forEach((item, i) => {
+          const itemLabel = `${fullLabel}, Item ${i + 1}`;
+          labels.set(item.id, itemLabel);
+          visit(item.components, itemLabel);
+        });
       }
     });
   };
@@ -1271,12 +1379,28 @@ function replaceList(
   nextList: V2Component[],
 ): V2Component[] {
   if (!location.containerId) return nextList;
+  return updateOwnedList(tree, location.containerId, () => nextList);
+}
 
-  return tree.map((block) =>
-    block.type === "container" && block.id === location.containerId
-      ? { ...block, components: nextList }
-      : block,
-  );
+function updateOwnedList(
+  tree: V2Component[],
+  ownerId: string,
+  update: (list: V2Component[]) => V2Component[],
+): V2Component[] {
+  const next = (id: string, list: V2Component[]) =>
+    id === ownerId ? update(list) : updateOwnedList(list, ownerId, update);
+  return tree.map((block) => {
+    if (block.type === "container") {
+      return { ...block, components: next(block.id, block.components) };
+    }
+    if (block.type === "collapsible") {
+      return {
+        ...block,
+        items: block.items.map((item) => ({ ...item, components: next(item.id, item.components) })),
+      };
+    }
+    return block;
+  });
 }
 
 export function addBlockAtTop(tree: V2Component[], block: V2Component): V2Component[] {
@@ -1288,11 +1412,7 @@ export function addBlockToContainer(
   containerId: string,
   block: V2Component,
 ): V2Component[] {
-  return tree.map((b) =>
-    b.type === "container" && b.id === containerId
-      ? { ...b, components: [...b.components, block] }
-      : b,
-  );
+  return updateOwnedList(tree, containerId, (list) => [...list, block]);
 }
 
 export function moveBlockIntoContainer(

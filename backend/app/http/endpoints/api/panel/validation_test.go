@@ -29,6 +29,8 @@ func TestValidateMessageComponents(t *testing.T) {
 		{name: "a placed panel button still counts", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(39), row(ownPanelBtn()))}, paid: true, wantErr: "Too many components"},
 		{name: "a placed panel item needs no reserved row", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(37), row(menu(menuOwnPanel())))}, paid: true},
 		{name: "a placed panel item still counts", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(38), row(menu(menuOwnPanel())))}, paid: true, wantErr: "Too many components"},
+		{name: "a panel button placed in a collapsible needs no reserved row", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(37), collapsible(collapsibleItem("FAQ", row(ownPanelBtn()))))}, paid: true},
+		{name: "a panel button placed in a collapsible still counts", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: append(texts(38), collapsible(collapsibleItem("FAQ", row(ownPanelBtn()))))}, paid: true, wantErr: "Too many components"},
 		{name: "panel placement is not available", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: []component.Component{row(panelBtn(1))}}, paid: true, wantErr: "Panel button"},
 		{name: "avatar placeholder is rejected as a gallery url", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: []component.Component{gallery(types.AvatarUrlPlaceholder)}}, paid: true, wantErr: "Media gallery"},
 		{name: "avatar placeholder is rejected as a thumbnail url", data: panelBody{MessageUsesComponentsV2: true, MessageComponents: []component.Component{section(thumb(types.AvatarUrlPlaceholder), text("a"))}}, paid: true, wantErr: "Thumbnail"},
@@ -115,6 +117,10 @@ func TestValidateWelcomeMessageComponents(t *testing.T) {
 		{name: "link items", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{row(menu(menuLink("Go", "https://example.com")))}}, paid: true},
 		{name: "panel items are not available", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{row(menu(menuPanel(1)))}}, paid: true, wantErr: "Panel item"},
 		{name: "the own panel item is not available", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{row(menu(menuOwnPanel()))}}, paid: true, wantErr: "Menu item"},
+		{name: "avatar placeholder in a gallery inside a collapsible", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{collapsible(collapsibleItem("FAQ", gallery(types.AvatarUrlPlaceholder)))}}, paid: true},
+		{name: "panel buttons inside a collapsible are not available", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{collapsible(collapsibleItem("FAQ", row(panelBtn(1))))}}, paid: true, wantErr: "Panel button"},
+		{name: "a collapsible at the welcome limit", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: append(texts(28), collapsible(collapsibleItem("FAQ", text("a"))))}, paid: true},
+		{name: "a collapsible one over the welcome limit", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: append(texts(29), collapsible(collapsibleItem("FAQ", text("a"))))}, paid: true, wantErr: "Too many components"},
 		{name: "avatar placeholder embedded in a longer url", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{gallery("https://example.com/" + types.AvatarUrlPlaceholder)}}, paid: true, wantErr: "Media gallery"},
 		{name: "avatar placeholder with surrounding spaces", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{gallery(" " + types.AvatarUrlPlaceholder)}}, paid: true, wantErr: "Media gallery"},
 		{name: "avatar placeholder in upper case", data: panelBody{WelcomeMessageUsesComponentsV2: true, WelcomeMessageComponents: []component.Component{gallery("%AVATAR_URL%")}}, paid: true, wantErr: "Media gallery"},
@@ -276,6 +282,9 @@ func TestValidateMultiPanelComponents(t *testing.T) {
 		{name: "button mode, placing a panel as an item frees its button", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels, Components: append(texts(34), row(menu(menuPanel(1))))}},
 		{name: "button mode, placing a panel as an item one over", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels, Components: append(texts(35), row(menu(menuPanel(1))))}, wantErr: "Too many components"},
 		{name: "placed dropdown with every panel placed as items", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: []component.Component{row(menu(menuPanel(1), menuPanel(2), menuPanel(3))), row(dropdownNode())}}, wantErr: "already placed"},
+		{name: "button mode, placing a panel in a collapsible frees its button", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels, Components: append(texts(34), collapsible(collapsibleItem("FAQ", row(panelBtn(1)))))}},
+		{name: "button mode, placing a panel in a collapsible one over", data: multiPanelCreateData{UsesComponentsV2: true, Panels: threePanels, Components: append(texts(35), collapsible(collapsibleItem("FAQ", row(panelBtn(1)))))}, wantErr: "Too many components"},
+		{name: "dropdown placed in a collapsible with every panel placed", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: []component.Component{row(panelBtn(1), panelBtn(2), panelBtn(3)), collapsible(collapsibleItem("Pick", row(dropdownNode())))}}, wantErr: "already placed"},
 
 		{name: "dropdown mode reserves 2", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: texts(38)}},
 		{name: "dropdown mode reserves 2, one over", data: multiPanelCreateData{UsesComponentsV2: true, SelectMenu: true, Panels: threePanels, Components: texts(39)}, wantErr: "Too many components"},
@@ -366,6 +375,17 @@ func TestStripUnknownPlacements(t *testing.T) {
 		d.stripUnknownPlacements()
 		groups := d.Components[0].ComponentData.(component.ActionRow).Components[0].ComponentData.(component.OverflowMenu).Groups
 		require.Equal(t, []component.OverflowMenuGroup{{Label: strPtr("Kept"), Components: []component.MenuActionItem{menuPanel(1), menuLink("Go", "https://example.com"), {CustomId: "panel:abc"}}}}, groups)
+	})
+
+	t.Run("unknown placements are removed from collapsible items", func(t *testing.T) {
+		d := multiPanelCreateData{Panels: panelConfigs(1), Components: []component.Component{
+			collapsible(collapsibleItem("Gone", row(panelBtn(2))), collapsibleItem("Kept", row(panelBtn(1), panelBtn(3)), section(menu(menuPanel(2)), text("a")))),
+			collapsible(collapsibleItem("Gone", row(menu(menuPanel(2))))),
+			container(collapsible(collapsibleItem("Gone", section(panelBtn(2), text("a"))))),
+		}}
+
+		d.stripUnknownPlacements()
+		require.Equal(t, []component.Component{collapsible(collapsibleItem("Kept", row(panelBtn(1))))}, d.Components)
 	})
 }
 

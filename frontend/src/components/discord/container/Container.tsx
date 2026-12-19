@@ -1,7 +1,9 @@
 import type { GuildChannel, GuildRole, User } from "@/types";
+import type { DiscordComponentsProps } from "../types";
 import DiscordContent from "../DiscordContent";
 import ActionRow from "./ActionRow";
 import Button from "./Button";
+import Collapsible from "./Collapsible";
 import MediaGallery from "./MediaGallery";
 import Section from "./Section";
 import Separator from "./Separator";
@@ -52,6 +54,9 @@ interface ContainerProps {
         media?: {
           url: string;
         };
+        label?: string;
+        expanded?: boolean;
+        components?: DiscordComponentsProps["components"];
       }>;
       accessory?: {
         type: number;
@@ -133,6 +138,8 @@ export default function Container({ component = {}, entities }: ContainerProps) 
                   spacing={subcomponent.spacing}
                 />
               );
+            } else if (subcomponent.type === 24) {
+              return <Collapsible key={index} items={subcomponent.items} entities={entities} />;
             } else {
               return (
                 <div

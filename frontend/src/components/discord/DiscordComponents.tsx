@@ -8,6 +8,7 @@ import MediaGallery from "./container/MediaGallery";
 import Container from "./container/Container";
 import Section from "./container/Section";
 import Separator from "./container/Separator";
+import Collapsible from "./container/Collapsible";
 import DiscordContent from "./DiscordContent";
 
 const DiscordComponents: FC<DiscordComponentsProps> = ({
@@ -137,6 +138,9 @@ const DiscordComponents: FC<DiscordComponentsProps> = ({
 
           case 17: // Renders an empty container too, unlike the default branch
             return <Container key={index} entities={entities} component={component} />;
+
+          case 24:
+            return <Collapsible key={index} items={component.items} entities={entities} />;
 
           default:
             if (component.components && component.components.length > 0) {

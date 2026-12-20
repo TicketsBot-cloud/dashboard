@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	cache2 "github.com/TicketsBot-cloud/gdl/cache"
 	"github.com/gin-gonic/gin"
+	"github.com/ticketsbot-cloud/dashboard/backend/app"
 	"github.com/ticketsbot-cloud/dashboard/backend/botcontext"
 	dbclient "github.com/ticketsbot-cloud/dashboard/backend/database"
 	"github.com/ticketsbot-cloud/dashboard/backend/rpc/cache"
@@ -37,6 +39,19 @@ type paginatedTranscripts struct {
 	TotalPages  int                  `json:"total_pages"`
 	CurrentPage int                  `json:"current_page"`
 	IsOwner     bool                 `json:"is_owner"`
+}
+
+func emptyTranscriptPage(page int) paginatedTranscripts {
+	if page == 0 {
+		page = 1
+	}
+
+	return paginatedTranscripts{
+		Transcripts: []transcriptMetadata{},
+		TotalCount:  0,
+		TotalPages:  1,
+		CurrentPage: page,
+	}
 }
 
 func ListTranscripts(ctx *gin.Context) {
@@ -72,18 +87,15 @@ func ListTranscripts(ctx *gin.Context) {
 		return
 	}
 
-	// Check if user is a panel team member only (not admin or guild-wide support)
-	isPanelTeamOnly, err := utils.IsPanelTeamMemberOnly(ctx, guildId, userId)
+	allPanels, panelIds, err := utils.GetPanelAccess(ctx, guildId, userId)
 	if err != nil {
-		ctx.JSON(500, utils.ErrorStr("Failed to check user permissions"))
+		_ = ctx.AbortWithError(http.StatusInternalServerError, app.NewError(err, "Failed to check user permissions"))
 		return
 	}
 
-	// Get accessible panels for panel team members
-	if isPanelTeamOnly {
-		panelIds, err := utils.GetAccessiblePanelIds(ctx, guildId, userId)
-		if err != nil {
-			ctx.JSON(500, utils.ErrorStr("Failed to get accessible panels"))
+	if !allPanels {
+		if len(panelIds) == 0 {
+			ctx.JSON(200, emptyTranscriptPage(queryOptions.Page))
 			return
 		}
 

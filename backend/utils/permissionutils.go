@@ -2,6 +2,8 @@ package utils
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 
 	"github.com/TicketsBot-cloud/common/permission"
@@ -9,6 +11,7 @@ import (
 	"github.com/TicketsBot-cloud/gdl/objects/guild"
 	"github.com/TicketsBot-cloud/gdl/objects/member"
 	"github.com/TicketsBot-cloud/gdl/rest"
+	"github.com/TicketsBot-cloud/gdl/rest/request"
 	"github.com/ticketsbot-cloud/dashboard/backend/botcontext"
 	dbclient "github.com/ticketsbot-cloud/dashboard/backend/database"
 	"github.com/ticketsbot-cloud/dashboard/backend/internal/admin"
@@ -91,13 +94,40 @@ func GetPermissionLevelWithSource(ctx context.Context, guildId, userId uint64) (
 	return permission.GetPermissionLevelWithSource(ctx, botContext, member, guildId)
 }
 
+var (
+	guildBotContext  = botcontext.ContextForGuild
+	publicBotContext = botcontext.PublicContext
+	getGuild         = rest.GetGuild
+)
+
+func cantSeeGuild(err error) bool {
+	var restErr request.RestError
+	return errors.As(err, &restErr) &&
+		(restErr.StatusCode == http.StatusUnauthorized || restErr.StatusCode == http.StatusForbidden || restErr.StatusCode == http.StatusNotFound)
+}
+
+// Only for ownership checks, where any bot that can see the server will do: the public bot covers a stale
+// whitelabel row or an unusable whitelabel token. Anything that acts in the server needs the server's own bot.
 func GetGuildLive(ctx context.Context, guildId uint64) (guild.Guild, error) {
-	botContext, err := botcontext.ContextForGuild(guildId)
-	if err != nil {
-		return guild.Guild{}, err
+	public := publicBotContext()
+
+	botContext, botErr := guildBotContext(guildId)
+	if botErr == nil && botContext.Token != public.Token {
+		g, err := getGuild(ctx, botContext.Token, botContext.RateLimiter, guildId)
+		if err == nil {
+			return g, nil
+		}
+		if !cantSeeGuild(err) {
+			botErr = err
+		}
 	}
 
-	return rest.GetGuild(ctx, botContext.Token, botContext.RateLimiter, guildId)
+	g, err := getGuild(ctx, public.Token, public.RateLimiter, guildId)
+	// The server's own bot may still be in the server, so "add the bot" would mislead.
+	if botErr != nil && cantSeeGuild(err) {
+		return g, botErr
+	}
+	return g, err
 }
 
 func HasPermissionToViewTicket(ctx context.Context, guildId, userId uint64, ticket database.Ticket) (bool, *api.RequestError) {

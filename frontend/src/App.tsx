@@ -88,8 +88,8 @@ function AppContent() {
     window.location.href.includes("/oauth2/callback") || window.location.href.includes("/logout");
 
   const needsAuth =
-      !isOnSpecialRoute &&
-      (!isAuthenticated || !accessToken || (guilds.length === 0 && pathname !== "/gdpr"));
+    !isOnSpecialRoute &&
+    (!isAuthenticated || !accessToken || (guilds.length === 0 && pathname !== "/gdpr"));
 
   if (isLoading) {
     return (

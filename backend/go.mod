@@ -2,26 +2,26 @@ module github.com/ticketsbot-cloud/dashboard/backend
 
 go 1.26.0
 
-replace github.com/TicketsBot-cloud/database => ../../database
+// replace github.com/TicketsBot-cloud/database => ../../database
 
-replace github.com/TicketsBot-cloud/common => ../../common
+// replace github.com/TicketsBot-cloud/common => ../../common
 
-replace github.com/TicketsBot-cloud/worker => ../../worker
+// replace github.com/TicketsBot-cloud/worker => ../../worker
 
-replace github.com/TicketsBot-cloud/gdl => ../../gdl
+// replace github.com/TicketsBot-cloud/gdl => ../../gdl
 
-replace github.com/TicketsBot-cloud/archiverclient => ../../archiverclient
+// replace github.com/TicketsBot-cloud/archiverclient => ../../archiverclient
 
 replace github.com/go-playground/validator/v10 => github.com/go-playground/validator/v10 v10.14.0
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/TicketsBot-cloud/archiverclient v0.0.0-20260912070140-b0cd1b003b87
-	github.com/TicketsBot-cloud/common v0.0.0-20261125211506-1dc1b3403cad
-	github.com/TicketsBot-cloud/database v0.0.0-20261125210836-e9dee689b8ff
-	github.com/TicketsBot-cloud/gdl v0.0.0-20261218210438-3c1e1709bab9
-	github.com/TicketsBot-cloud/logarchiver v0.0.0-20260929182354-92f0b13a1e1f
-	github.com/TicketsBot-cloud/worker v0.0.0-20261125212225-c21c2239e196
+	github.com/TicketsBot-cloud/archiverclient v0.0.0-20261220104424-757158c45bdd
+	github.com/TicketsBot-cloud/common v0.0.0-20261220105012-20b1dfbcae00
+	github.com/TicketsBot-cloud/database v0.0.0-20261220104653-8759c7cd0f8f
+	github.com/TicketsBot-cloud/gdl v0.0.0-20261220104359-fad3361d427c
+	github.com/TicketsBot-cloud/logarchiver v0.0.0-20261218214129-c3a59d7fbbc6
+	github.com/TicketsBot-cloud/worker v0.0.0-20261220110557-b2d8e0e046cb
 	github.com/apex/log v1.9.0
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/getsentry/sentry-go v0.33.0
@@ -49,7 +49,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/weppos/publicsuffix-go v0.50.3
 	go.uber.org/zap v1.28.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.25.0
 )
 
@@ -90,14 +90,14 @@ require (
 	github.com/jackc/pgproto3/v2 v2.3.3 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx v3.6.2+incompatible // indirect
-	github.com/jackc/pgx/v5 v5.11.0 // indirect
+	github.com/jackc/pgx/v5 v5.13.0 // indirect
 	github.com/jackc/puddle v1.3.0 // indirect
-	github.com/jackc/puddle/v2 v2.2.3 // indirect
+	github.com/jackc/puddle/v2 v2.2.4 // indirect
 	github.com/jedib0t/go-pretty/v6 v6.8.3 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/juju/ratelimit v1.0.2 // indirect
-	github.com/klauspost/compress v1.20.3 // indirect
-	github.com/klauspost/cpuid/v2 v2.4.1 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
+	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/crc32 v1.3.0 // indirect
 	github.com/leodido/go-urn v1.5.0 // indirect
 	github.com/mailgun/errors v0.6.0 // indirect
@@ -126,19 +126,19 @@ require (
 	github.com/tmaxmax/go-sse v0.11.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.2 // indirect
-	github.com/zeebo/xxh3 v1.1.0 // indirect
+	github.com/zeebo/xxh3 v1.2.1 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.9.2 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.32.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
+	golang.org/x/exp v0.0.0-20261218190411-d2ce13eaf1d9 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/alexcesaro/statsd.v2 v2.0.0 // indirect
-	gopkg.in/ini.v1 v1.67.3 // indirect
+	gopkg.in/ini.v1 v1.68.0 // indirect
 	nhooyr.io/websocket v1.8.17 // indirect
 )

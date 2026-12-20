@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
 
 import { useAuthStore } from "@/stores/auth";
 import { useEntitlementsStore } from "@/stores/entitlements";
@@ -22,7 +22,8 @@ import "./App.css";
 import "react-loading-skeleton/dist/skeleton.css";
 
 function AppContent() {
-  const { isLoading, isAuthenticated, accessToken, user } = useAuthStore();
+  const { isLoading, isAuthenticated, guilds, accessToken, user } = useAuthStore();
+  const { pathname } = useLocation();
   const {
     loaded: entitlementsLoaded,
     fetch: fetchEntitlements,
@@ -86,7 +87,9 @@ function AppContent() {
   const isOnSpecialRoute =
     window.location.href.includes("/oauth2/callback") || window.location.href.includes("/logout");
 
-  const needsAuth = !isOnSpecialRoute && (!isAuthenticated || !accessToken);
+  const needsAuth =
+      !isOnSpecialRoute &&
+      (!isAuthenticated || !accessToken || (guilds.length === 0 && pathname !== "/gdpr"));
 
   if (isLoading) {
     return (

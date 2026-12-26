@@ -1,0 +1,3 @@
+# Managed by tickets/repo-init. Forgejo matches paths as regular expressions,
+# not globs. GitHub mirrors use .github/CODEOWNERS instead.
+.* @tickets/core-team

@@ -1,0 +1,26 @@
+# Managed by tickets/repo-init. Change this repository's pipeline entry in
+# its config.yaml instead of editing this file, or the next run will propose
+# putting it back.
+name: Monthly release
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Month to release as YYYY.MM, when not the previous month.
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: monthly-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: "tickets/workflows/.forgejo/workflows/monthly-release.yaml@main"
+    with:
+      default_branch: "master"
+      tag: ${{ inputs.tag }}

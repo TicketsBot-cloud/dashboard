@@ -1,0 +1,16 @@
+# Managed by tickets/repo-init. Change this repository's pipeline entry in
+# its config.yaml instead of editing this file, or the next run will propose
+# putting it back.
+name: Triage
+
+# pull_request_target gives this job a write token, including for pull
+# requests from forks. Never check out or run the pull request's code here.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+jobs:
+  triage:
+    uses: tickets/workflows/.forgejo/workflows/triage.yaml@main
+    with:
+      go_mod: "backend/go.mod"

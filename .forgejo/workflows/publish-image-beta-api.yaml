@@ -1,0 +1,33 @@
+# Managed by tickets/repo-init. Change this repository's pipeline entry in
+# its config.yaml instead of editing this file, or the next run will propose
+# putting it back.
+name: Publish image beta-api
+
+on:
+  workflow_dispatch:
+
+# Forgejo cancels the previous run on a new push unless told otherwise, which
+# could stop a publish between its push and its deployment.
+concurrency:
+  group: "publish-beta-api"
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    uses: tickets/workflows/.forgejo/workflows/publish-image.yaml@main
+    with:
+      event: ${{ github.event_name }}
+      package_name: "beta-api"
+      context: "backend"
+      dockerfile: "backend/Dockerfile"
+      update_submodules_remote: true
+      block_on_critical: false
+      deploy: true
+      deploy_any_branch: true
+      deployment_name: ""
+      default_branch: "master"
+    # Only the secrets this pipeline needs, never every org secret.
+    secrets:
+      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      DEPLOYMENT_TOKEN: ${{ secrets.DEPLOYMENT_TOKEN }}

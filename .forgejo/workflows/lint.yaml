@@ -1,0 +1,11 @@
+# Managed by tickets/repo-init. Change this repository's pipeline entry in
+# its config.yaml instead of editing this file, or the next run will propose
+# putting it back.
+name: Lint
+
+on:
+  pull_request:
+
+jobs:
+  lint:
+    uses: tickets/workflows/.forgejo/workflows/lint.yaml@main

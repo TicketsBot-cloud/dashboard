@@ -1,0 +1,19 @@
+# Managed by tickets/repo-init. Change this repository's pipeline entry in
+# its config.yaml instead of editing this file, or the next run will propose
+# putting it back.
+name: CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+
+jobs:
+  ci:
+    uses: tickets/workflows/.forgejo/workflows/go-ci.yaml@main
+    with:
+      package_name: "api"
+      working_directory: "backend"
+      go_build_tags: ""
+      race: false
+      skip_docker: false

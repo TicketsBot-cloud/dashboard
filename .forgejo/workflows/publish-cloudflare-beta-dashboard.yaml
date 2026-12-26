@@ -1,0 +1,47 @@
+# Managed by tickets/repo-init. Change this repository's pipeline entry in
+# its config.yaml instead of editing this file, or the next run will propose
+# putting it back.
+name: Publish beta-dashboard to Cloudflare
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+  workflow_dispatch:
+
+# Deployments to the same place queue, so an older one cannot finish last.
+concurrency:
+  group: cloudflare-beta-dashboard-${{ github.event.pull_request.number || 'live' }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    uses: tickets/workflows/.forgejo/workflows/publish-cloudflare.yaml@main
+    with:
+      event: ${{ github.event_name }}
+      kind: "pages"
+      project: "beta-dashboard"
+      account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      default_branch: "master"
+      working_directory: "frontend"
+      runtime: "node"
+      runtime_version: "22"
+      production_branch: "dv2"
+      build_command: "npm run build"
+      output_directory: "dist"
+      any_branch: true
+      build_env: |
+        VITE_API_URL=${{ vars.BETA_VITE_API_URL }}
+        VITE_BASE_URL=${{ vars.BETA_VITE_BASE_URL }}
+        VITE_WS_URL=${{ vars.BETA_VITE_WS_URL }}
+        VITE_BOT_ID=${{ vars.BETA_VITE_BOT_ID }}
+        VITE_DOCS_URL=${{ vars.BETA_VITE_DOCS_URL }}
+        VITE_KB_DOMAIN=${{ vars.BETA_VITE_KB_DOMAIN }}
+        VITE_SENTRY_DSN=${{ vars.BETA_VITE_SENTRY_DSN }}
+        VITE_GROWTHBOOK_URL=${{ vars.BETA_VITE_GROWTHBOOK_URL }}
+        VITE_ICON_URL=${{ vars.BETA_VITE_ICON_URL }}
+        VITE_PATREON_URL=${{ vars.BETA_VITE_PATREON_URL }}
+        VITE_WEBSITE_URL=${{ vars.BETA_VITE_WEBSITE_URL }}
+        VITE_POWERED_BY=${{ vars.BETA_VITE_POWERED_BY }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
